@@ -1,0 +1,237 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 1.5rem;
+    font-family: "Segoe UI", Arial, sans-serif;
+    color: #172033;
+    background: #e8f1fa;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.hud {
+    width: min(100%, 900px);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    background: #172033;
+    color: #fff;
+    border-radius: 10px 10px 0 0;
+    font-size: 0.95rem;
+}
+
+.hud button {
+    padding: 0.4rem 0.8rem;
+    border: none;
+    border-radius: 6px;
+    background: #ff9f1c;
+    color: #172033;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.game-area {
+    position: relative;
+    width: min(100%, 900px);
+    height: 520px;
+    overflow: hidden;
+    border: 3px solid #172033;
+    border-top: none;
+    border-radius: 0 0 12px 12px;
+    background: linear-gradient(180deg, #cbe8ff 0%, #eef7ff 100%);
+}
+
+/* Styles des éléments HTML détournés */
+.html-block {
+    position: absolute;
+    margin: 0;
+    font-family: monospace;
+    font-size: 0.85rem;
+}
+
+.platform {
+    background: #ffffff;
+    border: 2px solid #26354d;
+    border-radius: 6px;
+    padding: 8px 12px;
+    box-shadow: 0 4px 0 #26354d;
+    font-weight: bold;
+}
+
+h1.platform {
+    font-size: 1rem;
+    background: #d8f3dc;
+}
+
+p.platform {
+    background: #fff3b0;
+}
+
+form.platform {
+    background: #e0fbfc;
+}
+
+.ground {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    background: #84c66b;
+    color: #102a13;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.interactive-btn {
+    background: #ff9f1c;
+    color: #172033;
+    cursor: pointer;
+}
+
+.interactive-btn.active {
+    background: #52b788;
+    color: #fff;
+}
+
+.bridge {
+    background: #52b788;
+    color: #fff;
+    border: 2px solid #1b4332;
+    border-radius: 4px;
+    padding: 6px;
+    text-align: center;
+    font-weight: bold;
+}
+
+.hidden {
+    display: none;
+}
+
+.hazard {
+    background: #e63946;
+    color: #fff;
+    padding: 8px;
+    border-radius: 6px;
+    text-align: center;
+    border: 2px dashed #780000;
+    animation: pulse 1.2s infinite alternate;
+}
+
+@keyframes pulse {
+    from { transform: scale(1); }
+    to { transform: scale(1.03); }
+}
+
+.ladder {
+    list-style: none;
+    padding: 6px;
+    background: rgba(38, 53, 77, 0.12);
+    border-left: 4px solid #26354d;
+    border-right: 4px solid #26354d;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.ladder li {
+    width: 100%;
+    text-align: center;
+    border-bottom: 2px solid #26354d;
+    font-weight: bold;
+}
+
+.cage {
+    border: 3px solid #d62828;
+    border-radius: 8px;
+    background: rgba(214, 40, 40, 0.1);
+    padding: 8px;
+    text-align: center;
+    transition: all 0.3s ease;
+}
+
+.cage.unlocked {
+    border-color: #2a9d8f;
+    background: rgba(42, 157, 143, 0.18);
+}
+
+.animal {
+    font-size: 1.1rem;
+    font-weight: bold;
+    margin-top: 8px;
+}
+
+/* Personnage Pingu */
+.character {
+    position: absolute;
+    width: 46px;
+    height: 58px;
+    border: 3px solid #172033;
+    border-radius: 50% 50% 42% 42%;
+    background: #202936;
+    z-index: 10;
+    transition: transform 0.08s ease;
+}
+
+.character.facing-left {
+    transform: scaleX(-1);
+}
+
+.penguin-belly {
+    position: absolute;
+    bottom: 3px;
+    left: 6px;
+    width: 28px;
+    height: 36px;
+    border-radius: 50% 50% 45% 45%;
+    background: #fff;
+}
+
+.penguin-eyes {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    width: 22px;
+    height: 9px;
+    background:
+        radial-gradient(circle at 4px 4px, #172033 0 2px, #fff 2.5px 4px, transparent 4.5px),
+        radial-gradient(circle at 17px 4px, #172033 0 2px, #fff 2.5px 4px, transparent 4.5px);
+}
+
+.penguin-beak {
+    position: absolute;
+    top: 21px;
+    left: 19px;
+    width: 0;
+    height: 0;
+    border-top: 6px solid #ff9f1c;
+    border-right: 5px solid transparent;
+    border-left: 5px solid transparent;
+}
+
+.penguin-feet {
+    position: absolute;
+    bottom: -5px;
+    left: 2px;
+    width: 13px;
+    height: 6px;
+    border-radius: 50%;
+    background: #ff9f1c;
+}
+
+.penguin-feet::after {
+    position: absolute;
+    left: 24px;
+    width: 13px;
+    height: 6px;
+    border-radius: 50%;
+    background: #ff9f1c;
+    content: "";
+}

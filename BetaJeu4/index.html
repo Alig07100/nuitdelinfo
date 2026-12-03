@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fr">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Mini-jeu - Animals Rescue (2039)</title>
+        <link rel="stylesheet" href="style.css">
+        <script src="script.js" defer></script>
+    </head>
+    <body>
+        <header class="hud">
+            <span><strong>Mission Pingu (KPS) :</strong> Sauve le bébé phoque bloqué dans la balise <code>&lt;fieldset&gt;</code> !</span>
+            <span id="status">Statut : En route...</span>
+            <button type="button" id="reset-btn">Recommencer</button>
+        </header>
+
+        <!-- La page HTML entière sert de niveau -->
+        <main class="game-area" id="game-area" aria-label="Terrain de jeu HTML">
+            
+            <!-- Plateforme 1 : Un titre H1 -->
+            <h1 class="html-block platform" data-platform style="left: 40px; top: 380px; width: 320px;">
+                &lt;h1&gt; Banquise Centrale &lt;/h1&gt;
+            </h1>
+
+            <!-- Obstacle : Balise code dangereuse -->
+            <code class="html-block hazard" data-hazard style="left: 375px; top: 410px; width: 150px;">
+                &lt;error&gt; Eau glacée &lt;/error&gt;
+            </code>
+
+            <!-- Pont déployable via un bouton HTML -->
+            <button type="button" id="bridge-btn" class="html-block platform interactive-btn" data-platform style="left: 220px; top: 315px;">
+                &lt;button&gt; Activer le pont &lt;/button&gt;
+            </button>
+
+            <div id="bridge" class="html-block bridge hidden" style="left: 370px; top: 380px; width: 165px;">
+                &lt;hr&gt; Pont déployé &lt;/hr&gt;
+            </div>
+
+            <!-- Plateforme 2 : Un paragraphe P -->
+            <p class="html-block platform" data-platform style="left: 540px; top: 380px; width: 270px;">
+                &lt;p&gt; Traverse cette balise pour atteindre l'échelle &lt;ul&gt; ! &lt;/p&gt;
+            </p>
+
+            <!-- Échelle : Une liste UL / LI -->
+            <ul class="html-block ladder" data-ladder style="left: 720px; top: 180px; width: 90px; height: 200px;">
+                <li>&lt;li&gt;</li>
+                <li>&lt;li&gt;</li>
+                <li>&lt;li&gt;</li>
+                <li>&lt;li&gt;</li>
+                <li>&lt;li&gt;</li>
+            </ul>
+
+            <!-- Plateforme supérieure : Un formulaire FORM -->
+            <form class="html-block platform" data-platform style="left: 340px; top: 180px; width: 370px;" onsubmit="return false;">
+                <label class="unlock-label">
+                    <input type="checkbox" id="unlock-cage">
+                    &lt;input type="checkbox"&gt; Ouvrir la cage
+                </label>
+            </form>
+
+            <!-- Objectif final : Cage FIELDSET avec l'animal à sauver -->
+            <fieldset id="goal-cage" class="html-block cage" style="left: 130px; top: 115px; width: 180px; height: 95px;">
+                <legend>&lt;fieldset&gt; Cage &lt;/legend&gt;</legend>
+                <div class="animal" id="animal">🦭 Bébé Phoque</div>
+            </fieldset>
+
+            <!-- Sol principal : Balise FOOTER -->
+            <footer class="html-block platform ground" data-platform style="left: 0; top: 470px; width: 100%; height: 50px;">
+                &lt;footer&gt; Contrôles : Q / D ou Flèches pour bouger • Espace / Z / Haut pour sauter ou grimper &lt;/footer&gt;
+            </footer>
+
+            <!-- Personnage Pingu -->
+            <div id="character" class="character" role="img" aria-label="Pingu le pingouin">
+                <span class="penguin-belly"></span>
+                <span class="penguin-eyes"></span>
+                <span class="penguin-beak"></span>
+                <span class="penguin-feet"></span>
+            </div>
+        </main>
+    </body>
+</html>
