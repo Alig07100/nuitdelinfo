@@ -1,23 +1,23 @@
-// Défi AMAN · Cyber Escape.
-// Le visiteur est piégé dans un smartphone piraté. Trois verrous à ouvrir
-// avant la fin du compte à rebours : repérer le SMS d'hameçonnage, déchiffrer
-// le code du pirate, refuser les permissions abusives d'une application.
+// Salle III · Sécuriser l'implant (inspiré du défi Cyber Escape).
+// Un pirate tente de prendre la main sur un implant cérébral. Trois verrous à ouvrir
+// avant la fin du compte à rebours : repérer la fausse mise à jour, déchiffrer
+// le code d'appairage, refuser les permissions abusives d'une application.
 // Les réponses sont normalisées puis vérifiées (empreinte SHA-256 pour le code).
 const DURATION = 300;
 const CODE_HASH = '7a4bf97e14acb0ca34e213a5bd3c9f2615981b53b523db0310797d5dcdd2f5aa';
 
 const SMS = [
-  { from: 'Maman', text: "N'oublie pas le pain ce soir 🥖", phishing: false },
-  { from: 'Ameli', text: 'Votre carte Vitale expire. Renouvelez-la sous 24 h : ameli-renouvellement-carte.info/vitale', phishing: true },
-  { from: 'SNCF Connect', text: 'Votre billet Paris → Lyon est disponible dans l’application SNCF Connect.', phishing: false },
-  { from: 'Banque', text: 'Code de validation : 482 913. Ne le communiquez jamais, même à un conseiller.', phishing: false },
+  { from: 'Implant · Batterie', text: 'Batterie à 18 %. Posez le chargeur sur votre tête ce soir.', phishing: false },
+  { from: 'Support N1', text: 'URGENT : votre implant sera désactivé dans 2 h. Installez le correctif depuis n1-firmware-update.xyz', phishing: true },
+  { from: 'Hôpital', text: 'Rappel : séance de calibration du curseur jeudi à 14 h avec votre équipe médicale.', phishing: false },
+  { from: 'Implant · Sécurité', text: 'Mise à jour 2.4 installée via l’application officielle. Aucune action requise.', phishing: false },
 ];
 const PERMS = [
-  { id: 'camera', label: 'Appareil photo (pour le flash)', needed: true },
-  { id: 'contacts', label: 'Contacts', needed: false },
-  { id: 'micro', label: 'Microphone', needed: false },
+  { id: 'motor', label: 'Signaux du cortex moteur (pour bouger le curseur)', needed: true },
+  { id: 'bt', label: 'Liaison Bluetooth avec votre ordinateur', needed: true },
+  { id: 'emotions', label: 'Enregistrer vos émotions', needed: false },
   { id: 'gps', label: 'Localisation précise', needed: false },
-  { id: 'sms', label: 'Lire vos SMS', needed: false },
+  { id: 'ads', label: 'Partager vos données cérébrales avec des annonceurs', needed: false },
 ];
 
 const CSS = `
@@ -62,19 +62,19 @@ async function sha256(s) {
 export function start(root, { onSuccess }) {
   root.innerHTML = `<style>${CSS}</style><div class="cyber">
     <div class="status">
-      <div><strong>Votre téléphone a été piraté.</strong> <span style="color:var(--muted)">Ouvrez les trois verrous avant que le pirate ne prenne le contrôle.</span></div>
+      <div><strong>Un pirate attaque l'implant de Léa.</strong> <span style="color:var(--muted)">Ouvrez les trois verrous de sécurité avant qu'il ne prenne le contrôle de son curseur.</span></div>
       <div class="locks" aria-label="Verrous"><span data-l="0">🔒</span><span data-l="1">🔒</span><span data-l="2">🔒</span></div>
       <div class="timer" aria-live="off">05:00</div>
     </div>
     <section class="puzzle" data-p="0">
-      <h4>Verrou 1 · Hameçonnage</h4>
-      <h3>Un de ces SMS est une arnaque. Lequel ?</h3>
+      <h4>Verrou 1 · Fausse mise à jour</h4>
+      <h3>Une de ces notifications de l'implant est une arnaque. Laquelle ?</h3>
       <div class="sms">${SMS.map((m, i) => `<button type="button" data-sms="${i}"><b>${m.from}</b>${m.text}</button>`).join('')}</div>
       <p class="fb" aria-live="polite"></p>
     </section>
     <section class="puzzle locked" data-p="1">
       <h4>Verrou 2 · Chiffrement</h4>
-      <h3>Le pirate a chiffré votre code avec un décalage de César de 3.</h3>
+      <h3>Le pirate a chiffré le code d'appairage de l'implant avec un décalage de César de 3.</h3>
       <div class="cipher">VHFXULWH</div>
       <p class="hint">Chaque lettre a été décalée de 3 vers l'avant dans l'alphabet (A devient D). Faites le chemin inverse.</p>
       <form><input type="text" maxlength="32" autocomplete="off" aria-label="Code déchiffré" placeholder="CODE" /><button class="btn">Valider</button></form>
@@ -82,7 +82,7 @@ export function start(root, { onSuccess }) {
     </section>
     <section class="puzzle locked" data-p="2" style="grid-column: 1 / -1">
       <h4>Verrou 3 · Permissions</h4>
-      <h3>L'application « Lampe Torche Pro » réclame ces accès. N'autorisez que le strict nécessaire.</h3>
+      <h3>L'application « Curseur Pensée » réclame ces accès à l'implant. N'autorisez que le strict nécessaire.</h3>
       ${PERMS.map((p) => `<div class="perm"><span>${p.label}</span><label><input type="checkbox" data-perm="${p.id}" checked /> autoriser</label></div>`).join('')}
       <form class="perm-form" style="justify-content:flex-end"><button class="btn">Appliquer</button></form>
       <p class="fb" aria-live="polite"></p>
@@ -110,8 +110,8 @@ export function start(root, { onSuccess }) {
   root.querySelectorAll('[data-sms]').forEach((b) => b.addEventListener('click', () => {
     if (solved[0]) return;
     const m = SMS[Number(b.dataset.sms)];
-    if (m.phishing) { b.classList.add('good'); solve(0, "Bien vu : l'adresse n'est pas ameli.fr et le message met la pression (24 h). Ne cliquez jamais."); }
-    else { b.classList.add('bad'); fb(0, 'Ce message est légitime. Cherchez une adresse douteuse et un ton urgent.', false); left = Math.max(0, left - 15); }
+    if (m.phishing) { b.classList.add('good'); solve(0, "Bien vu : un faux site, une menace et une urgence. Un implant médical ne se met à jour que par l'application officielle."); }
+    else { b.classList.add('bad'); fb(0, 'Cette notification est légitime. Cherchez une adresse douteuse et un ton urgent.', false); left = Math.max(0, left - 15); }
   }));
 
   // Verrou 2
@@ -121,7 +121,7 @@ export function start(root, { onSuccess }) {
     const v = norm(e.target.querySelector('input').value);
     const h = await sha256(v);
     const ok = h ? h === CODE_HASH : v === 'SECURITE';
-    if (ok) solve(1, 'Code accepté : SÉCURITÉ. Le chiffrement de César se casse en 25 essais : préférez un vrai chiffrement.');
+    if (ok) solve(1, 'Code accepté : SÉCURITÉ. Le chiffrement de César se casse en 25 essais : un implant doit utiliser un vrai chiffrement.');
     else { fb(1, 'Code refusé. V devient S, H devient E…', false); left = Math.max(0, left - 10); }
   });
 
@@ -130,8 +130,8 @@ export function start(root, { onSuccess }) {
     e.preventDefault();
     if (solved[2]) return;
     const wrong = PERMS.filter((p) => root.querySelector(`[data-perm="${p.id}"]`).checked !== p.needed);
-    if (wrong.length === 0) solve(2, 'Parfait : une lampe torche n’a besoin que du flash. Le pirate perd l’accès au téléphone !');
-    else fb(2, `${wrong.length} réglage(s) à revoir. Une lampe a-t-elle besoin de vos contacts ou de vos SMS ?`, false);
+    if (wrong.length === 0) solve(2, 'Parfait : pour bouger un curseur, il suffit des signaux moteurs et de la liaison avec l’ordinateur. Le pirate perd l’accès à l’implant !');
+    else fb(2, `${wrong.length} réglage(s) à revoir. Pour bouger un curseur, faut-il vos émotions ou votre position ?`, false);
   });
 
   const tick = setInterval(() => {

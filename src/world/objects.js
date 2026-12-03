@@ -257,6 +257,89 @@ function aichip() {
   };
 }
 
+/* 2024 : l'implant cérébral Neuralink (N1), maquette agrandie : boîtier en titane, 64 fils souples plantés dans le cortex */
+function neuralink() {
+  const g = new THREE.Group();
+  // surface du cerveau (sillons et circonvolutions), légèrement translucide pour voir les fils
+  const EX = 0.82, EY = 0.5, EZ = 0.62;
+  const cortexGeo = new THREE.SphereGeometry(1, 128, 64, 0, Math.PI * 2, 0, Math.PI / 2);
+  const pos = cortexGeo.attributes.position, v = new THREE.Vector3();
+  for (let k = 0; k < pos.count; k++) {
+    v.fromBufferAttribute(pos, k);
+    const gyri = Math.sin(v.x * 11 + Math.sin(v.z * 7) * 2) * Math.cos(v.z * 10 + Math.sin(v.y * 6) * 1.5);
+    v.multiplyScalar(1 + gyri * 0.035 * Math.min(1, v.y * 4));
+    pos.setXYZ(k, v.x * EX, v.y * EY, v.z * EZ);
+  }
+  cortexGeo.computeVertexNormals();
+  const cortex = new THREE.Mesh(cortexGeo, new THREE.MeshPhysicalMaterial({
+    color: 0xe9a3a7, roughness: 0.5, clearcoat: 0.7, clearcoatRoughness: 0.25, transparent: true, opacity: 0.85, side: THREE.DoubleSide,
+  }));
+  g.add(cortex);
+  const base = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: 0xb87a80, roughness: 0.7 }));
+  base.rotation.x = -Math.PI / 2; base.scale.set(EX, EZ, 1); base.position.y = 0.002; g.add(base);
+  // l'implant : un disque de titane de la taille d'une pièce, coque transparente et bobine de recharge
+  const puck = new THREE.Group();
+  puck.position.set(0, 1.35, 0); puck.rotation.x = 0.5;
+  const R = 0.5;
+  const prof = [[0, -0.11], [R - 0.04, -0.11], [R, -0.07], [R, 0.05], [R - 0.03, 0.09], [0, 0.09]].map(([x, y]) => new THREE.Vector2(x, y));
+  const body = new THREE.Mesh(new THREE.LatheGeometry(prof, 72), new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: 1, roughness: 0.28 }));
+  body.castShadow = true; puck.add(body);
+  const coil = new THREE.Mesh(new THREE.TorusGeometry(R * 0.72, 0.035, 10, 72), new THREE.MeshStandardMaterial({ color: 0xc87533, metalness: 1, roughness: 0.3 }));
+  coil.rotation.x = Math.PI / 2; coil.position.y = 0.12; puck.add(coil);
+  const board = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.55, R * 0.55, 0.03, 48), new THREE.MeshStandardMaterial({
+    roughness: 0.5, metalness: 0.3,
+    map: canvasTex(256, 256, (x) => {
+      x.fillStyle = '#1b3b2a'; x.fillRect(0, 0, 256, 256);
+      x.strokeStyle = 'rgba(230,190,110,.9)'; x.lineWidth = 2;
+      for (let i = 0; i < 26; i++) { x.beginPath(); x.moveTo(128, 128); const a = (i / 26) * Math.PI * 2; x.lineTo(128 + Math.cos(a) * 60, 128 + Math.sin(a) * 60); x.lineTo(128 + Math.cos(a + 0.2) * 120, 128 + Math.sin(a + 0.2) * 120); x.stroke(); }
+      x.fillStyle = '#111'; x.fillRect(96, 96, 64, 64); x.fillStyle = '#9aa'; x.font = '700 18px monospace'; x.textAlign = 'center'; x.fillText('N1', 128, 134);
+    }),
+  }));
+  board.position.y = 0.105; puck.add(board);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(R * 1.05, 64, 16, 0, Math.PI * 2, 0, 0.5), new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, roughness: 0.05, transmission: 0, transparent: true, opacity: 0.22, clearcoat: 1, depthWrite: false,
+  }));
+  cap.scale.y = 0.55; cap.position.y = 0.09 - R * 1.05 * Math.cos(0.5) * 0.55; puck.add(cap);
+  g.add(puck);
+  g.updateMatrixWorld(true);
+  // 64 fils, plus fins qu'un cheveu dans la réalité, qui partent du bord et plongent dans le cortex
+  const threadMat = new THREE.MeshStandardMaterial({ color: 0xd8c27a, metalness: 0.6, roughness: 0.35 });
+  const tipMat = new THREE.MeshBasicMaterial({ color: 0x7ff6ff });
+  const curves = [];
+  const threads = new THREE.Group();
+  for (let k = 0; k < 64; k++) {
+    const a = (k / 64) * Math.PI * 2 + Math.sin(k * 12.9) * 0.05;
+    const start = puck.localToWorld(new THREE.Vector3(Math.cos(a) * (R - 0.06), -0.11, Math.sin(a) * (R - 0.06)));
+    // point d'insertion sur la surface du cerveau, autour du sommet
+    const el = 0.15 + (((k * 37) % 13) / 13) * 0.75, az = a + Math.sin(k * 3.1) * 0.4;
+    const end = new THREE.Vector3(Math.sin(el) * Math.cos(az) * EX, Math.cos(el) * EY, Math.sin(el) * Math.sin(az) * EZ).multiplyScalar(0.98);
+    const mid1 = start.clone().lerp(end, 0.35); mid1.x *= 1.5; mid1.z *= 1.5; mid1.y += 0.05;
+    const mid2 = end.clone().multiplyScalar(1.12); mid2.y += 0.08;
+    const c = new THREE.CatmullRomCurve3([start, mid1, mid2, end]);
+    curves.push(c);
+    threads.add(new THREE.Mesh(new THREE.TubeGeometry(c, 28, 0.005, 4), threadMat));
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 4), tipMat); tip.position.copy(end); threads.add(tip);
+  }
+  g.add(threads);
+  // influx nerveux qui remontent les fils jusqu'à l'implant
+  const pulses = [];
+  const pulseMat = new THREE.MeshBasicMaterial({ color: 0x9ffcff });
+  for (let k = 0; k < 18; k++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), pulseMat);
+    g.add(m); pulses.push({ m, c: curves[(k * 23) % 64], o: k / 18 });
+  }
+  const glow = new THREE.PointLight(0x7ff6ff, 1.2, 2.5); glow.position.set(0, 0.75, 0); g.add(glow);
+  g.position.y = -0.9;
+  const w = new THREE.Group(); w.add(g);
+  return {
+    group: w,
+    update: (t) => {
+      pulses.forEach((p) => { const u = 1 - ((t * 0.35 + p.o) % 1); p.c.getPointAt(u, p.m.position); p.m.scale.setScalar(0.6 + Math.sin(u * Math.PI) * 0.8); });
+      glow.intensity = 1 + Math.sin(t * 2.4) * 0.4;
+    },
+  };
+}
+
 /* Vitrine en attente : un hologramme « ? » en attendant l'invention */
 function mystere() {
   const g = new THREE.Group();
@@ -272,7 +355,7 @@ function mystere() {
   return { group: g, update: (t) => { q.rotation.y = -t * 1.2; cube.material.opacity = 0.2 + Math.sin(t * 2) * 0.06; g.position.y = Math.sin(t * 1.3) * 0.08; } };
 }
 
-const builders = { imp, ibmpc, nextcube, iphone, aichip, mystere };
+const builders = { imp, ibmpc, nextcube, iphone, aichip, neuralink, mystere };
 
 export function createObject(kind) {
   return (builders[kind] || imp)();
