@@ -168,25 +168,74 @@ function showPortal(i) {
     <section class="screen top">${intro}<p class="hint">Faites défiler pour avancer ↓</p></section>
     <section class="spacer"></section>`;
   camera.fov = 55; camera.updateProjectionMatrix();
+  // la vraie salle du musée est juste derrière la porte : on y entre sans coupure
+  const floorY = i === 0 ? 0.75 : 0;
+  const roomPos = new THREE.Vector3(0, floorY + 1.95 + 0.05, -10.9);
+  const inside = buildRoom(i);
+  inside.group.position.copy(roomPos);
+  inside.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  group.add(inside.group);
+  const endCam = ROOM_CAM.clone().add(roomPos);
+  const endLook = ROOM_LOOK.clone().add(roomPos);
   // le musée (portail I) est un grand bâtiment : on part de plus loin pour le voir en entier
   const startZ = i === 0 ? 26 : 13, startY = i === 0 ? 2.4 : 1.7;
-  camera.position.set(0, startY, startZ);
-  camTarget.set(0, startY, startZ);
+  const start = new THREE.Vector3(0, startY, startZ);
+  const crossE = startZ / (startZ - endCam.z); // moment où l'on franchit la porte
+  const e0 = eras[i];
+  camera.position.copy(start);
+  camTarget.copy(start);
+  const look = new THREE.Vector3(), ahead = new THREE.Vector3();
+  const sstep = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   swapStage({
     mode: 'portal', index: i, group,
     update(p, t) {
       const e = p * p * (3 - 2 * p);
-      camTarget.set(mouse.x * 0.4 * (1 - e), startY + mouse.y * 0.2 * (1 - e) + e * (2.1 - startY), startZ - e * (startZ + 1.5));
+      camTarget.lerpVectors(start, endCam, e);
+      camTarget.x += mouse.x * 0.4 * (1 - e);
+      camTarget.y += mouse.y * 0.2 * (1 - e);
       const dt = Math.min(0.1, t - (this.lastT ?? t)); this.lastT = t;
       camera.position.lerp(camTarget, 1 - Math.exp(-dt * 5));
-      camera.lookAt(0, (i === 0 ? 4.6 - e * 1.8 : 3.1 - e * 0.9), camera.position.z - 8);
-      portal.update(t, e); env.update(t);
-      const z = camera.position.z;
-      if (!busy) flash.style.opacity = String(Math.min(1, Math.max(0, (3.2 - z) / 3)));
-      if (z < 0.4 && !busy) transition(() => showChapter(i));
+      ahead.set(camera.position.x, i === 0 ? 4.6 - e * 1.8 : 3.1 - e * 0.9, camera.position.z - 8);
+      const k = sstep(crossE - 0.3, crossE - 0.03, e);
+      look.lerpVectors(ahead, endLook, k);
+      camera.lookAt(look);
+      // en entrant, l'éclairage glisse vers celui de la salle
+      const inK = sstep(crossE - 0.1, Math.min(1, crossE + 0.1), e);
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(e0.exposure ?? 1.1, ROOM_EXPOSURE(i), inK);
+      scene.environmentIntensity = THREE.MathUtils.lerp(0.45, 0.15, inK);
+      bloom.strength = THREE.MathUtils.lerp(e0.bloom, i >= 3 ? 0.35 : 0.05, inK);
+      if (scene.fog) scene.fog.density = e0.density * (1 - inK);
+      portal.update(t, e); env.update(t); inside.obj.update(t);
+      if (!busy && p > 0.995 && camera.position.distanceTo(endCam) < 0.1) { busy = true; showChapter(i); window.scrollTo(0, 0); busy = false; }
     },
   });
 }
+
+/* ---------- Salle de musée (partagée par le portail et le chapitre) ---------- */
+function buildRoom(i) {
+  const c = chapters[i];
+  const group = new THREE.Group();
+  const room = createMuseumRoom(i, c, ROMAN[i]);
+  group.add(room.group);
+  const obj = createObject(c.object);
+  const holder = new THREE.Group();
+  const spin = new THREE.Group();
+  spin.add(obj.group);
+  const box = new THREE.Box3().setFromObject(obj.group);
+  const PEDESTAL_TOP = -0.55;
+  spin.position.y = PEDESTAL_TOP - box.min.y + 0.05;
+  holder.add(spin);
+  holder.add(createPedestal(c, ROMAN[i], PEDESTAL_TOP));
+  group.add(holder);
+  const spot = new THREE.SpotLight(0xfff4e0, 40, 12, 0.38, 0.6, 1.2);
+  spot.position.set(0, 4.1, 1.2); holder.add(spot); spot.target = spin;
+  const rim = new THREE.PointLight(c.color, 10, 6); rim.position.set(-1.5, 1.5, -1.5); group.add(rim);
+  return { group, spin, obj };
+}
+// Caméra dans la salle (coordonnées locales de la salle)
+const ROOM_CAM = new THREE.Vector3(0, 0.4, 6.4);
+const ROOM_LOOK = new THREE.Vector3(0, -0.55, 0);
+const ROOM_EXPOSURE = (i) => (i >= 3 ? 1.0 : 0.85);
 
 /* ---------- Étape : chapitre ---------- */
 function showChapter(i) {
@@ -196,26 +245,11 @@ function showChapter(i) {
   // salle de musée
   scene.background = new THREE.Color(0x111111);
   scene.fog = null;
-  renderer.toneMappingExposure = i >= 3 ? 1.0 : 0.85;
+  renderer.toneMappingExposure = ROOM_EXPOSURE(i);
   scene.environmentIntensity = 0.15;
   bloom.strength = i >= 3 ? 0.35 : 0.05;
-  const room = createMuseumRoom(i, c, ROMAN[i]);
-  group.add(room.group);
-  const obj = createObject(c.object);
-  const holder = new THREE.Group();
-  const spin = new THREE.Group();
-  spin.add(obj.group);
-  obj.group.scale.setScalar(1);
-  const box = new THREE.Box3().setFromObject(obj.group);
-  const PEDESTAL_TOP = -0.55;
-  spin.position.y = PEDESTAL_TOP - box.min.y + 0.05;
-  holder.add(spin);
-  holder.add(createPedestal(c, ROMAN[i], PEDESTAL_TOP));
-  group.add(holder);
-  const spot = new THREE.SpotLight(0xfff4e0, 40, 12, 0.38, 0.6, 1.2);
-  spot.position.set(0, 4.1, 1.2); holder.add(spot); spot.target = spin;
-  const key = new THREE.DirectionalLight(0xffffff, 0.8); key.position.set(3, 5, 6); group.add(key);
-  const rim = new THREE.PointLight(c.color, 10, 6); rim.position.set(-1.5, 1.5, -1.5); group.add(rim);
+  const { group: roomGroup, spin, obj } = buildRoom(i);
+  group.add(roomGroup);
 
   scrollEl.innerHTML = `
     <section class="screen top">
@@ -235,8 +269,8 @@ function showChapter(i) {
     </article></section>`;
   document.getElementById('play').addEventListener('click', () => openGame(i));
   const cards = [...scrollEl.querySelectorAll('.card')];
-  camera.position.set(0, 0.4, 6.4);
-  camTarget.set(0, 0.4, 6.4);
+  camera.position.copy(ROOM_CAM);
+  camTarget.copy(ROOM_CAM);
   swapStage({
     mode: 'chapter', index: i, group,
     update(p, t) {

@@ -67,7 +67,26 @@ function shapeCircle(cy, r) {
   return s;
 }
 
-function addVeil(group, shape, color, center) {
+// Plus de voile lumineux : l'ouverture laisse voir directement la salle du musée.
+// On garde la même interface pour ne pas toucher aux portails.
+function addVeil() {
+  return { mat: { uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color() } } }, light: { intensity: 0 } };
+}
+// Mur de façade percé de l'ouverture du portail : il cache la salle qui se trouve derrière.
+function facade(group, hole, { color = 0xeef1f4, metalness = 0.1, roughness = 0.4, trim = null } = {}) {
+  const outer = new THREE.Shape();
+  outer.moveTo(-12, 0); outer.lineTo(12, 0); outer.lineTo(12, 9); outer.lineTo(-12, 9); outer.lineTo(-12, 0);
+  outer.holes.push(hole);
+  const wall = new THREE.Mesh(new THREE.ExtrudeGeometry(outer, { depth: 0.4, bevelEnabled: false, curveSegments: 48 }), new THREE.MeshStandardMaterial({ color, metalness, roughness }));
+  wall.position.z = -0.85; wall.castShadow = wall.receiveShadow = true;
+  group.add(wall);
+  // joints de panneaux
+  const seam = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.7), metalness, roughness });
+  for (const y of [3, 6]) for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.04, 0.02), seam); l.position.set(s * 7.6, y, -0.44); group.add(l); }
+  if (trim !== null) for (const y of [0.15, 8.85]) { const l = new THREE.Mesh(new THREE.BoxGeometry(24, 0.06, 0.06), new THREE.MeshBasicMaterial({ color: trim })); l.position.set(0, y, -0.42); group.add(l); }
+  return wall;
+}
+function unusedVeil(group, shape, color, center) {
   const mat = veilMaterial(color, center);
   const veil = new THREE.Mesh(new THREE.ShapeGeometry(shape, 48), mat);
   veil.position.z = 0;
@@ -141,14 +160,8 @@ function museumBuilding(W, H) {
   const steps = 5, sh = P / steps;
   for (let k = 0; k < steps; k++) box(13 - k * 0.4, sh * (k + 1), 0.45, smooth, 0, sh * (k + 1) / 2, front + 3.3 + (steps - k) * 0.45 - 0.2);
   // corps du bâtiment
-  box(FW, FH, 9, wall, 0, P + FH / 2, front - 3.5 - 4.5);
-  // le reste du volume, de part et d'autre du vestibule
-  for (const s2 of [-1, 1]) box((FW - W) / 2, FH, 3.2, wall, s2 * (W / 2 + (FW - W) / 4), P + FH / 2, front - 1.9);
-  box(W, FH - H, 3.2, wall, 0, P + H + (FH - H) / 2, front - 1.9);
-  // vestibule derrière les portes : murs chauds éclairés de l'intérieur
-  const hall = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.8, emissive: 0x2a1708 });
-  box(W, H, 0.1, hall, 0, P + H / 2, front - 3.45);
-  box(W, 0.05, 3.3, hall, 0, P + 0.02, front - 1.8);
+  // le bâtiment est creux : la salle du musée (src/world/museum.js) est placée juste derrière la porte
+
   // façade autour de la porte (encadrement en relief)
   const sideW = (FW - W) / 2;
   for (const s of [-1, 1]) box(sideW, FH, 0.4, wall, s * (W / 2 + sideW / 2), P + FH / 2, front - 0.15);
@@ -315,9 +328,9 @@ function sliding() {
   const alu = new THREE.MeshStandardMaterial({ color: 0xcfd3d8, metalness: 0.9, roughness: 0.3 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x9fd3ff, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.28 });
   // façade
-  const wallL = new THREE.Mesh(new THREE.BoxGeometry(4, H + 2.4, 0.6), concrete); wallL.position.set(-(W / 2 + 2), (H + 2.4) / 2, -0.2); g.add(wallL);
-  const wallR = wallL.clone(); wallR.position.x = W / 2 + 2; g.add(wallR);
-  const top = new THREE.Mesh(new THREE.BoxGeometry(W, 2.4, 0.6), concrete); top.position.set(0, H + 1.2, -0.2); g.add(top);
+  const wallL = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 0.6), concrete); wallL.position.set(-(W / 2 + 4), 4, -0.2); g.add(wallL);
+  const wallR = wallL.clone(); wallR.position.x = W / 2 + 4; g.add(wallR);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(W, 8 - H, 0.6), concrete); top.position.set(0, H + (8 - H) / 2, -0.2); g.add(top);
   // fenêtres de la façade
   const win = new THREE.MeshStandardMaterial({ color: 0x223040, metalness: 0.6, roughness: 0.2, emissive: 0x0d1a26 });
   for (const side of [-1, 1]) for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) {
@@ -398,8 +411,8 @@ function archLight() {
     p.position.set(side * (W / 2 + 1.2), 1 + k * 1.2, 0); p.userData.k = k + (side > 0 ? 3 : 0);
     g.add(p); panels.push(p);
   }
-  const center = { cx: 0, cy: 2.2, r: 2.4 };
-  const v = addVeil(g, shapeArch(W, H), 0x5ff2ff, center);
+  facade(g, shapeArch(W + 0.9, H), { color: 0xeef1f4, trim: 0x7ff6ff });
+  const v = addVeil();
   return {
     group: g,
     update: (t) => {
@@ -419,7 +432,7 @@ function vortex() {
   for (let i = 0; i < 14; i++) {
     const r = new THREE.Mesh(new THREE.TorusGeometry(2.2 - i * 0.06, 0.03 + (i === 0 ? 0.08 : 0), 8, 96),
       new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(0.72 - i * 0.02, 0.9, 0.6), transparent: true, opacity: 1 - i * 0.06 }));
-    r.position.set(0, cy, -i * 0.6);
+    r.position.set(0, cy, 0.15 + i * 0.06);
     g.add(r); rings.push(r);
   }
   const shards = [];
@@ -428,15 +441,14 @@ function vortex() {
     s.userData = { a: Math.random() * Math.PI * 2, r: 2.8 + Math.random() * 1.6, y: Math.random() * 2 - 1, s: 0.2 + Math.random() * 0.4 };
     g.add(s); shards.push(s);
   }
-  const center = { cx: 0, cy, r: 2.1 };
-  const v = addVeil(g, shapeCircle(cy, 2.1), 0xb48cff, center);
+  facade(g, shapeCircle(cy, 2.15), { color: 0x14122a, metalness: 0.75, roughness: 0.3, trim: 0xb48cff });
+  const v = addVeil();
   return {
     group: g,
     update: (t) => {
       v.mat.uniforms.uTime.value = t * 1.6;
       rings.forEach((r, i) => { r.rotation.z = t * (0.2 + i * 0.05) * (i % 2 ? -1 : 1); r.scale.setScalar(1 + Math.sin(t * 2 - i * 0.5) * 0.04); });
-      shards.forEach((s) => { const d = s.userData; const a = d.a + t * d.s; s.position.set(Math.cos(a) * d.r, cy + Math.sin(a) * d.r * 0.8 + d.y, Math.sin(a * 2) * 0.6); s.rotation.set(t, t * 1.3, 0); });
-      g.position.y = Math.sin(t * 0.8) * 0.08;
+      shards.forEach((s) => { const d = s.userData; const a = d.a + t * d.s; s.position.set(Math.cos(a) * d.r, cy + Math.sin(a) * d.r * 0.8 + d.y, 0.9 + Math.sin(a * 2) * 0.4); s.rotation.set(t, t * 1.3, 0); });
     },
     color: 0xb48cff,
   };
@@ -583,14 +595,14 @@ function future() {
     hexes.add(h);
   }
   hexes.position.y = cy; g.add(hexes);
-  const center = { cx: 0, cy, r: R - 0.2 };
-  const v = addVeil(g, shapeCircle(cy, R - 0.2), 0x5ff2ff, center);
+  facade(g, shapeCircle(cy, R + 0.05), { color: 0x1c1626, metalness: 0.6, roughness: 0.25, trim: 0xff4fd8 });
+  const v = addVeil();
   return {
     group: g,
     update: (t) => {
       v.mat.uniforms.uTime.value = t;
       segs.rotation.z = t * 0.15; outer.rotation.x = Math.sin(t * 0.5) * 0.3; outer2.rotation.y = Math.cos(t * 0.4) * 0.35;
-      hexes.rotation.z = -t * 0.1; g.position.y = Math.sin(t) * 0.05;
+      hexes.rotation.z = -t * 0.1;
     },
     color: 0x5ff2ff,
   };

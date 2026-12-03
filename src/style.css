@@ -94,7 +94,7 @@ button { font: inherit; cursor: pointer; }
 .cta:hover { transform: translateY(-2px); }
 .cta.ghost { background: transparent; color: var(--ink); }
 
-#flash { position: fixed; inset: 0; z-index: 30; pointer-events: none; opacity: 0; background: radial-gradient(circle, #fff 0%, var(--accent) 60%, #000 120%); transition: opacity .45s ease; }
+#flash { position: fixed; inset: 0; z-index: 30; pointer-events: none; opacity: 0; background: #000; transition: opacity .45s ease; }
 #flash.on { opacity: 1; }
 
 /* Game overlay */

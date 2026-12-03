@@ -6,7 +6,7 @@ import { texture } from './assets.js';
 export const eras = [
   { bg: 0x9db7c9, fog: 0xc7c0b0, density: 0.014, particle: 0xfff3c4, ground: 0x4f7a33, bloom: 0.15, sky: [0x5f86b8, 0xf2c48f], kind: 'prairie', exposure: 0.8 },
   { bg: 0x1a2232, fog: 0x2c3446, density: 0.035, particle: 0xcfe6ff, ground: 0x6d6c69, bloom: 0.45, sky: [0x0e1626, 0x5a4a6a], kind: 'place', exposure: 1.05 },
-  { bg: 0x0a1418, fog: 0x0f2026, density: 0.04, particle: 0x9ff9ff, ground: 0xdfe6ec, bloom: 0.7, sky: [0x040a0e, 0x103038], kind: 'tech', exposure: 1.0 },
+  { bg: 0x0a1418, fog: 0x0f2026, density: 0.04, particle: 0x9ff9ff, ground: 0xdfe6ec, bloom: 0.35, sky: [0x040a0e, 0x103038], kind: 'tech', exposure: 0.85 },
   { bg: 0x07040f, fog: 0x1a0a2a, density: 0.045, particle: 0xff7ae6, ground: 0x0a0612, bloom: 1.0, sky: null, kind: 'neon', exposure: 1.0 },
   { bg: 0x03020a, fog: 0x0d0820, density: 0.03, particle: 0xd9c8ff, ground: 0x0c0a18, bloom: 0.95, sky: null, kind: 'espace', exposure: 1.0 },
 ];
@@ -61,7 +61,7 @@ function grass(count = 30000) {
       const r = 2.2 + Math.pow(Math.random(), 0.8) * 30;
       const a = Math.random() * Math.PI * 2;
       p.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-    } while ((Math.abs(p.x) < 12 && p.z < 6.4 && p.z > -11) || (Math.abs(p.x) < 1.9 && p.z > 0)); // ni sous le musée ni sur le chemin
+    } while ((Math.abs(p.x) < 12 && p.z < 6.4 && p.z > -19) || (Math.abs(p.x) < 1.9 && p.z > 0)); // ni sous le musée ni sur le chemin
     q.setFromAxisAngle(up, Math.random() * Math.PI * 2);
     tilt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (Math.random() - 0.5) * 0.5);
     q.multiply(tilt);
@@ -76,7 +76,7 @@ function grass(count = 30000) {
 
 // Arbres réalistes générés avec EZ-Tree (chargé à la demande)
 function addRealTrees(group, updaters) {
-  const spots = [[-15, -3, 9], [-18, 5, 11], [15.5, -4, 10], [18, 4, 12], [-21, -12, 13], [21, -13, 12], [-10, 12, 7], [11, 13, 8], [-25, 10, 12], [26, 9, 13], [-6, -16, 11], [7, -17, 12]];
+  const spots = [[-15, -3, 9], [-18, 5, 11], [15.5, -4, 10], [18, 4, 12], [-21, -12, 13], [21, -13, 12], [-10, 12, 7], [11, 13, 8], [-25, 10, 12], [26, 9, 13], [-28, -20, 13], [29, -22, 12]];
   import('@dgreenheck/ez-tree').then(({ Tree }) => {
     const variants = ['Oak Medium', 'Ash Medium', 'Oak Large'].map((preset, k) => {
       const t = new Tree();
