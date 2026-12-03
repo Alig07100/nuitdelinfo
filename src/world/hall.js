@@ -249,5 +249,36 @@ export function createHall(chapters, roman, { entranceOpen = false } = {}) {
   const base = lights.map((l) => l.intensity);
   // k = 0 : éclairage éteint (vu de dehors), 1 : éclairage normal du hall
   const setLight = (k) => lights.forEach((l, n) => { l.intensity = base[n] * k; });
-  return { group: g, doors, setLight };
+
+  // Guide : un chemin de lumière au sol et un liseré doré qui pulse autour de la porte à ouvrir
+  const guide = new THREE.Group(); g.add(guide);
+  const dotMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, depthWrite: false });
+  const dots = [];
+  const dotGeo = new THREE.CircleGeometry(0.09, 20);
+  for (let k = 0; k < 16; k++) { const m = new THREE.Mesh(dotGeo, dotMat.clone()); m.rotation.x = -Math.PI / 2; guide.add(m); dots.push(m); }
+  const haloPts = [];
+  for (let k = 0; k <= 40; k++) { const t = k / 40; haloPts.push(t < 0.25 ? new THREE.Vector3(-DW / 2 - 0.25, (t / 0.25) * (DH + 0.25), 0.3) : t < 0.75 ? new THREE.Vector3(-DW / 2 - 0.25 + ((t - 0.25) / 0.5) * (DW + 0.5), DH + 0.25, 0.3) : new THREE.Vector3(DW / 2 + 0.25, (1 - (t - 0.75) / 0.25) * (DH + 0.25), 0.3)); }
+  const halo = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(haloPts, false, 'catmullrom', 0.01), 120, 0.035, 8), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true }));
+  const haloLight = new THREE.PointLight(0xffc870, 0, 6, 1.5); haloLight.position.set(0, DH * 0.6, 1.2);
+  let guideDoor = -1;
+  const from = new THREE.Vector3(0, 0.03, 1.6), to = new THREE.Vector3();
+  function setGuide(i) {
+    guideDoor = i;
+    guide.visible = i >= 0;
+    halo.removeFromParent(); haloLight.removeFromParent();
+    if (i < 0) return;
+    const d = doors[i];
+    d.root.add(halo, haloLight);
+    d.root.updateMatrixWorld(true);
+    d.root.localToWorld(to.set(0, 0, 1.3)); to.y = 0.03;
+    dots.forEach((m, k) => m.position.lerpVectors(from, to, k / (dots.length - 1)));
+  }
+  function updateGuide(t) {
+    if (guideDoor < 0) return;
+    dots.forEach((m, k) => { const w = (t * 1.2 - k / dots.length) % 1; m.material.opacity = 0.15 + 0.75 * Math.pow(Math.max(0, Math.sin(w * Math.PI)), 3); m.scale.setScalar(0.8 + 0.4 * m.material.opacity); });
+    const p = 0.5 + 0.5 * Math.sin(t * 3);
+    halo.material.color.setHSL(0.11, 1, 0.55 + p * 0.2);
+    haloLight.intensity = 3 + p * 5;
+  }
+  return { group: g, doors, setLight, setGuide, updateGuide };
 }

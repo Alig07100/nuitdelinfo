@@ -159,6 +159,7 @@ function doorState(d) {
   if (d === progress.reached + 1 && progress.keys > 0) return 'key';
   return 'locked';
 }
+const guideDoor = () => (progress.finished ? -1 : progress.keys > 0 ? Math.min(4, progress.reached + 1) : progress.reached);
 const doorLook = (door, out) => door.root.localToWorld(out.set(0, 1.7, 0));
 const applyLocks = (hall) => hall.doors.forEach((d) => d.setLocked(doorState(d.index) !== 'open'));
 
@@ -196,6 +197,7 @@ function showExterior() {
   group.updateMatrixWorld(true);
   applyLocks(hall);
   const focus = Math.min(progress.reached, 4);
+  hall.setGuide(guideDoor());
   scrollEl.innerHTML = `
     <section class="screen top">
       <p class="kicker">Nuit de l'Info 2026 · Retour de 2046</p><h1>Le Musée des réussites</h1>
@@ -205,7 +207,8 @@ function showExterior() {
     <section class="spacer"></section>`;
   camera.fov = isMobile() ? 70 : 55; camera.updateProjectionMatrix();
   const endCam = HALL_CAM.clone().add(HALL_POS_EXT);
-  const endLook = doorLook(hall.doors[focus], new THREE.Vector3());
+  // on arrive en regardant droit devant ; le hall oriente ensuite le regard vers la bonne porte
+  const endLook = endCam.clone().add(new THREE.Vector3(0, 0, -8));
   const start = new THREE.Vector3(0, 2.4, 26);
   const crossE = (start.z - 0.35) / (start.z - endCam.z); // moment où l'on franchit la porte du bâtiment
   const e0 = eras[0];
@@ -231,14 +234,14 @@ function showExterior() {
       bloom.strength = THREE.MathUtils.lerp(e0.bloom, 0.05, inK);
       if (scene.fog) scene.fog.density = e0.density * (1 - inK);
       hall.setLight(0.25 + 0.75 * inK);
-      portal.update(t, e + 0.2); env.update(t);
-      if (!busy && p > 0.995 && camera.position.distanceTo(endCam) < 0.1) { busy = true; showHall(focus); window.scrollTo(0, 0); busy = false; }
+      portal.update(t, e + 0.2); env.update(t); hall.updateGuide(t);
+      if (!busy && p > 0.995 && camera.position.distanceTo(endCam) < 0.1) { busy = true; showHall(focus, { arrive: true }); window.scrollTo(0, 0); busy = false; }
     },
   });
 }
 
 /* ---------- Étape : le grand hall, on navigue de salle en salle ---------- */
-function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = {}) {
+function showHall(focus = progress.reached, { exitFrom = -1, finale = false, arrive = false } = {}) {
   focus = Math.max(0, Math.min(4, focus));
   scene.background = new THREE.Color(0x111111);
   scene.fog = null;
@@ -251,10 +254,13 @@ function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = 
   group.add(hall.group);
   group.updateMatrixWorld(true);
   applyLocks(hall);
+  hall.setGuide(guideDoor());
 
-  let cur = focus, anim = null, exitRoom = null;
+  let cur = arrive && guideDoor() >= 0 ? guideDoor() : focus, anim = null, exitRoom = null;
+  let introUntil = -1; // à l'arrivée : la caméra se tourne doucement vers la porte à ouvrir, puis on rend la main
   const look = new THREE.Vector3(), lookTarget = new THREE.Vector3();
   doorLook(hall.doors[cur], look);
+  if (arrive) look.copy(HALL_CAM).add(new THREE.Vector3(0, 0, -8));
   camera.position.copy(HALL_CAM);
   if (exitFrom >= 0) {
     // on ressort de la salle : sa porte se referme derrière nous
@@ -278,7 +284,7 @@ function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = 
     </section>` : '';
   scrollEl.innerHTML = `${recap}
     <section class="hall-ui" aria-label="Grand hall du musée">
-      <p class="kicker">Grand hall · choisissez une salle</p>
+      <p class="kicker" id="hall-kicker">Grand hall · choisissez une salle</p>
       <div class="hall-row">
         <button type="button" class="hall-nav" id="hall-prev" aria-label="Salle précédente">◀</button>
         <div class="hall-info" aria-live="polite">
@@ -292,6 +298,7 @@ function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = 
     </section>`;
   const ui = scrollEl.querySelector('.hall-ui');
   const $ = (id) => document.getElementById(id);
+  if (arrive) { ui.classList.add('leaving'); introUntil = 0; }
   if (finale) {
     ui.classList.add('leaving'); // le hall réapparaît quand on ferme le bilan
     $('finale-close').onclick = () => { scrollEl.querySelector('.hall-finale').remove(); ui.classList.remove('leaving'); };
@@ -305,6 +312,9 @@ function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = 
     const c = chapters[cur];
     const st = doorState(cur);
     document.body.dataset.era = String(cur);
+    const gd = guideDoor();
+    $('hall-kicker').textContent = gd < 0 ? 'Grand hall · toutes les salles sont ouvertes'
+      : gd === cur ? 'Grand hall · la lumière vous guide' : `Grand hall · suivez le chemin lumineux vers la salle ${ROMAN[gd]}`;
     $('hall-room').textContent = `Salle ${ROMAN[cur]} · ${c.year}`;
     $('hall-name').textContent = c.event;
     $('hall-status').textContent = st === 'open'
@@ -322,7 +332,7 @@ function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = 
     if (stage) { stage.index = cur; renderNav(); }
   }
   function select(d) {
-    if (anim || d < 0 || d >= chapters.length) return;
+    if (anim || introUntil !== -1 || d < 0 || d >= chapters.length) return;
     cur = d; refresh();
   }
   function enter(d) {
@@ -342,13 +352,13 @@ function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = 
     scrollEl.querySelector('.hall-finale')?.remove();
   }
   function act() {
-    if (anim || busy) return;
+    if (anim || busy || introUntil !== -1) return;
     const st = doorState(cur);
     if (st === 'key') {
       // la clé ouvre la salle suivante
       progress.reached = cur; progress.keys = 0; saveProgress(progress);
       pushProgress({ ...progress, mode: 'hall', chapter: cur + 1 });
-      renderKeys(); hall.doors[cur].setLocked(false); refresh();
+      renderKeys(); hall.doors[cur].setLocked(false); hall.setGuide(-1); refresh();
       setTimeout(() => stage?.hall === hall && enter(cur), 500);
     } else if (st === 'open') enter(cur);
   }
@@ -377,6 +387,9 @@ function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = 
     update(p, t) {
       const dt = Math.min(0.1, t - (this.lastT ?? t)); this.lastT = t;
       hall.doors.forEach((d) => d.update(dt));
+      hall.updateGuide(t);
+      if (introUntil === 0) introUntil = t + 3.2;
+      if (introUntil > 0 && t > introUntil) { introUntil = -1; ui.classList.remove('leaving'); $('hall-act').focus({ preventScroll: true }); }
       if (exitRoom) {
         exitRoom.r.obj.update(t);
         if (exitRoom.door.open === 0) { exitRoom.door.root.remove(exitRoom.r.group); disposeTree(exitRoom.r.group); exitRoom = null; }
@@ -398,7 +411,9 @@ function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = 
       }
       camTarget.set(HALL_CAM.x + mouse.x * 0.25, HALL_CAM.y + mouse.y * 0.12, HALL_CAM.z);
       camera.position.lerp(camTarget, 1 - Math.exp(-dt * (exitRoom ? 2.5 : 4)));
-      look.lerp(lookTarget, 1 - Math.exp(-dt * 4));
+      // pendant l'arrivée, le regard pivote lentement (après une courte pause) vers la porte guidée
+      const turn = introUntil > 0 ? (t > introUntil - 2.6 ? 1.6 : 0) : 4;
+      look.lerp(lookTarget, 1 - Math.exp(-dt * turn));
       camera.lookAt(look);
     },
   });
