@@ -343,7 +343,7 @@ function neuralink() {
 /* 2039 : le traducteur universel des animaux (appareil de poche, onde du cri, sens proposés) */
 function traducteur() {
   const g = new THREE.Group();
-  const shell = new THREE.Mesh(new RoundedBoxGeometry(1.05, 1.7, 0.22, 6, 0.12), new THREE.MeshPhysicalMaterial({ color: 0xf4f1ec, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 }));
+  const shell = new THREE.Mesh(new RoundedBoxGeometry(1.05, 1.7, 0.22, 6, 0.12), new THREE.MeshPhysicalMaterial({ color: 0xbdb8b0, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3 }));
   shell.castShadow = true; g.add(shell);
   const screenTex = canvasTex(512, 640, () => {});
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 1.08), new THREE.MeshBasicMaterial({ map: screenTex }));
@@ -363,7 +363,7 @@ function traducteur() {
   });
   const cone = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.9, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0xff4fd8, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false }));
   cone.rotation.x = Math.PI; cone.position.y = 1.15; g.add(cone);
-  const glow = new THREE.PointLight(0xff4fd8, 1.5, 3); glow.position.set(0, 1.3, 0.3); g.add(glow);
+  const glow = new THREE.PointLight(0xff4fd8, 0.6, 2.5); glow.position.set(0, 1.3, 0.3); g.add(glow);
   g.position.y = -0.2;
   const w = new THREE.Group(); w.add(g);
   const cx = screenTex.image.getContext('2d');

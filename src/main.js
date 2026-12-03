@@ -404,7 +404,7 @@ function showHall(focus = progress.reached, { exitFrom = -1, finale = false, arr
         const inK = sstep(0.5, 0.75, s);
         renderer.toneMappingExposure = THREE.MathUtils.lerp(HALL_EXPOSURE, ROOM_EXPOSURE(anim.d), inK);
         scene.environmentIntensity = THREE.MathUtils.lerp(HALL_ENV, 0.15, inK);
-        bloom.strength = THREE.MathUtils.lerp(0.05, anim.d >= 3 ? 0.35 : 0.05, inK);
+        bloom.strength = THREE.MathUtils.lerp(0.05, ROOM_BLOOM(anim.d), inK);
         anim.r.obj.update(t);
         if (s >= 1) { const d = anim.d; anim = null; showChapter(d); window.scrollTo(0, 0); }
         return;
@@ -438,13 +438,18 @@ function buildRoom(i) {
   group.add(holder);
   const spot = new THREE.SpotLight(0xfff4e0, 40, 12, 0.38, 0.6, 1.2);
   spot.position.set(0, 4.1, 1.2); holder.add(spot); spot.target = spin;
+  // ombres douces de l'objet sur le piédestal et le sol
+  spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0004; spot.shadow.radius = 4;
+  holder.traverse((o) => { if (o.isMesh) { o.castShadow = !o.material.transparent; o.receiveShadow = true; } });
+  room.group.traverse((o) => { if (o.isMesh && !o.material.transparent) o.receiveShadow = true; });
   const rim = new THREE.PointLight(c.color, 10, 6); rim.position.set(-1.5, 1.5, -1.5); group.add(rim);
   return { group, spin, obj };
 }
 // Caméra dans la salle (coordonnées locales de la salle)
 const ROOM_CAM = new THREE.Vector3(0, 0.4, 6.4);
 const ROOM_LOOK = new THREE.Vector3(0, -0.55, 0);
-const ROOM_EXPOSURE = (i) => (i >= 3 ? 1.0 : 0.85);
+const ROOM_EXPOSURE = (i) => [0.85, 0.9, 0.85, 0.9, 1.0][i] ?? 0.9;
+const ROOM_BLOOM = (i) => [0.05, 0.2, 0.1, 0.12, 0.35][i] ?? 0.1;
 
 /* ---------- Étape : chapitre ---------- */
 function showChapter(i) {
@@ -456,12 +461,13 @@ function showChapter(i) {
   scene.fog = null;
   renderer.toneMappingExposure = ROOM_EXPOSURE(i);
   scene.environmentIntensity = 0.15;
-  bloom.strength = i >= 3 ? 0.35 : 0.05;
+  bloom.strength = ROOM_BLOOM(i);
   const { group: roomGroup, spin, obj } = buildRoom(i);
   group.add(roomGroup);
 
   scrollEl.innerHTML = `
     <button type="button" class="back-hall" id="back-hall">← Retour au grand hall</button>
+    <button type="button" class="play-now" id="play-now">🎮 Relever le défi</button>
     <section class="screen top">
       <p class="kicker">Salle ${ROMAN[i]} · ${c.year}</p>
       <h2>${c.event}</h2>
@@ -478,6 +484,7 @@ function showChapter(i) {
       <button type="button" class="cta" id="play">Relever le défi</button>
     </article></section>`;
   document.getElementById('play').addEventListener('click', () => openGame(i));
+  document.getElementById('play-now').addEventListener('click', () => openGame(i));
   document.getElementById('back-hall').addEventListener('click', () => transition(() => showHall(i, { exitFrom: i })));
   const cards = [...scrollEl.querySelectorAll('.card')];
   camera.position.copy(ROOM_CAM);
