@@ -115,13 +115,16 @@ function showPortal(i) {
   group.add(portal.group);
   const env = createEnvironment(i);
   group.add(env.group);
+  const moon = new THREE.DirectionalLight(i < 2 ? 0xb8c8ff : 0xffffff, i < 3 ? 1.6 : 0.6);
+  moon.position.set(-4, 8, 10);
+  group.add(moon);
   const intro = i === 0
     ? `<p class="kicker">Nuit de l'Info</p><h1>Les Portails</h1>
        <p class="lede">Cinq portails, cinq révolutions technologiques. Chacun s'ouvre sur une époque ; réussissez son défi pour atteindre le suivant.</p>`
     : `<p class="kicker">Portail ${ROMAN[i]} · ${c.year}</p><h2>${c.portalName}</h2>
-       <p class="lede">Le portail s'est modernisé. De l'autre côté : ${c.event.toLowerCase()}.</p>`;
+       <p class="lede">Le portail s'est modernisé. De l'autre côté, ${c.year} : ${c.event}.</p>`;
   scrollEl.innerHTML = `
-    <section class="screen">${intro}<p class="hint">Faites défiler pour avancer ↓</p></section>
+    <section class="screen top">${intro}<p class="hint">Faites défiler pour avancer ↓</p></section>
     <section class="spacer"></section>`;
   camera.position.set(0, 1.7, 13);
   camTarget.set(0, 1.7, 13);
@@ -131,7 +134,7 @@ function showPortal(i) {
       const e = p * p * (3 - 2 * p);
       camTarget.set(mouse.x * 0.4 * (1 - e), 1.7 + mouse.y * 0.2 * (1 - e) + e * 0.4, 13 - e * 14.5);
       camera.position.lerp(camTarget, 0.08);
-      camera.lookAt(0, 2 + e * 0.3, camera.position.z - 8);
+      camera.lookAt(0, 3.1 - e * 0.9, camera.position.z - 8);
       portal.update(t); env.update(t);
       const z = camera.position.z;
       if (!busy) flash.style.opacity = String(Math.min(1, Math.max(0, (3.2 - z) / 3)));
@@ -228,9 +231,9 @@ function showFinale() {
   const env = createEnvironment(4);
   group.add(env.group);
   scrollEl.innerHTML = `
-    <section class="screen">
+    <section class="screen top">
       <p class="kicker">Fin du voyage</p>
-      <h1>55 ans en cinq portails</h1>
+      <h2>53 ans en cinq portails</h2>
       <p class="lede">Du message « LO » d'ARPANET aux IA branchées par MCP, vous avez traversé l'histoire qui a construit le numérique d'aujourd'hui.</p>
       <ul class="recap">${chapters.map((c) => `<li><b>${c.year}</b><span>${c.event}</span></li>`).join('')}</ul>
       <div><button type="button" class="cta" id="restart">Recommencer le voyage</button></div>
@@ -304,7 +307,7 @@ function winGame(i) {
   document.getElementById('win-title').textContent = last ? 'Le dernier portail est ouvert' : `${chapters[i + 1].portalName} s'éveille`;
   document.getElementById('win-text').textContent = last
     ? 'Vous avez relevé les cinq défis. Il est temps de regarder le chemin parcouru.'
-    : `Direction ${chapters[i + 1].year} : ${chapters[i + 1].event.toLowerCase()}.`;
+    : `Direction ${chapters[i + 1].year} : ${chapters[i + 1].event}.`;
   const next = document.getElementById('win-next');
   next.textContent = last ? 'Voir la fin du voyage' : 'Traverser le portail suivant';
   next.onclick = () => transition(() => (last ? showFinale() : showPortal(i + 1)));

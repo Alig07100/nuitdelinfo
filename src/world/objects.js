@@ -146,7 +146,7 @@ function nextcube() {
     ['The WorldWideWeb (W3) is a wide-area', 'hypermedia information retrieval', 'initiative aiming to give universal', 'access to a large universe of documents.'].forEach((l, i) => x.fillText(l, 50, 140 + i * 26));
     x.fillStyle = '#0000ee'; x.fillText('What\'s out there?', 50, 270); x.fillRect(50, 274, 140, 1.5);
   });
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.92), new THREE.MeshBasicMaterial({ map: screenTex }));
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.92), new THREE.MeshBasicMaterial({ map: screenTex, color: 0x8a8a8a }));
   screen.position.set(0, 0, 0.452); mon.add(screen);
   const w = new THREE.Group(); w.add(g);
   return { group: w, update: () => {} };

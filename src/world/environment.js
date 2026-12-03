@@ -25,7 +25,7 @@ export function createEnvironment(i, { floor = true } = {}) {
   if (floor) {
     const ground = new THREE.Mesh(
       new THREE.CircleGeometry(60, 64),
-      new THREE.MeshStandardMaterial({ color: e.ground, roughness: i >= 3 ? 0.25 : 1, metalness: i >= 3 ? 0.6 : 0 })
+      new THREE.MeshStandardMaterial({ color: e.ground, roughness: i >= 3 ? 0.55 : 1, metalness: i >= 3 ? 0.4 : 0 })
     );
     ground.rotation.x = -Math.PI / 2;
     group.add(ground);
