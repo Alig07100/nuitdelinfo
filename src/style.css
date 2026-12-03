@@ -1,0 +1,7 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { background: #0b0d12; color: #e8e4da; font-family: system-ui, sans-serif; }
+#scene { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+#scroll { position: relative; z-index: 1; pointer-events: none; }
+.intro { height: 100vh; display: grid; place-content: center; text-align: center; gap: 1rem; }
+.intro h1 { font-size: clamp(2.5rem, 8vw, 6rem); letter-spacing: .08em; font-weight: 300; }
+.spacer { height: 300vh; }
