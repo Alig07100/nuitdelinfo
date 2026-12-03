@@ -59,10 +59,87 @@ async function sha256(s) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function start(root, { onSuccess }) {
+const NEURO_CSS = `
+.neuro { max-width: 760px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; text-align: center; font-family: var(--body); }
+.neuro h3 { font-size: 1.15rem; } .neuro p { color: var(--muted); font-size: .92rem; }
+.neuro .grid { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; border: 1px solid var(--line); background: radial-gradient(circle at 50% 50%, #0e2a33, #070b12); overflow: hidden; touch-action: none; cursor: crosshair; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(4, 1fr); gap: 6px; padding: 10px; }
+.neuro .cell { border-radius: 10px; background: rgba(95,242,255,.05); border: 1px solid rgba(95,242,255,.1); transition: background .2s; }
+.neuro .cell.lit { background: rgba(95,242,255,.35); box-shadow: 0 0 20px rgba(95,242,255,.6) inset; border-color: #5ff2ff; }
+.neuro .cell.hit { background: rgba(76,217,100,.5); }
+.neuro .dot { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 3px solid #fff; background: rgba(95,242,255,.5); box-shadow: 0 0 18px #5ff2ff; pointer-events: none; }
+.neuro .dot svg { position: absolute; inset: -9px; width: 38px; height: 38px; transform: rotate(-90deg); }
+.neuro .dot circle { fill: none; stroke: #4cd964; stroke-width: 4; }
+.neuro .meta { display: flex; justify-content: space-between; font-family: var(--mono); font-size: .85rem; color: var(--accent); }
+.neuro .wave { height: 34px; width: 100%; }
+`;
+
+// Phase 1 : contrôler un curseur par la pensée (comme les premiers patients en 2024).
+// L'intention vient du pointeur ou des flèches ; le décodeur ajoute du bruit qui diminue
+// à mesure qu'il « apprend ». On « clique » en restant sur la cible allumée.
+function calibration(root, onDone) {
+  root.innerHTML = `<style>${NEURO_CSS}</style><div class="neuro">
+    <h3>Phase 1 · Bougez le curseur par la pensée</h3>
+    <p>Léa vient de recevoir son implant. Imaginez le mouvement : pointez (souris, doigt ou flèches) vers la case allumée. Le décodeur traduit l'intention, avec du bruit au début. Restez sur la case pour la « cliquer ».</p>
+    <div class="meta"><span class="sc">Cibles 0/5</span><span class="nz">Bruit du signal 100 %</span></div>
+    <div class="grid">${'<div class="cell"></div>'.repeat(24)}<div class="dot"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" stroke-dasharray="94.2" stroke-dashoffset="94.2"/></svg></div></div>
+    <canvas class="wave" width="700" height="34"></canvas>
+  </div>`;
+  const grid = root.querySelector('.grid'), dot = root.querySelector('.dot'), ring = dot.querySelector('circle');
+  const cells = [...root.querySelectorAll('.cell')];
+  const wave = root.querySelector('.wave').getContext('2d');
+  const C = { x: 0.5, y: 0.5, vx: 0, vy: 0 }, aim = { x: 0.5, y: 0.5, active: false };
+  const keys = new Set();
+  let target = -1, hits = 0, dwell = 0, last = 0, raf = 0, t = 0, over = false;
+  const pick = () => { cells[target]?.classList.remove('lit'); let n; do { n = Math.floor(Math.random() * 24); } while (n === target); target = n; cells[n].classList.add('lit'); };
+  grid.addEventListener('pointermove', (e) => { const r = grid.getBoundingClientRect(); aim.x = (e.clientX - r.left) / r.width; aim.y = (e.clientY - r.top) / r.height; aim.active = true; });
+  grid.addEventListener('pointerleave', () => (aim.active = false));
+  const kd = (e) => { if (e.key.startsWith('Arrow')) { keys.add(e.key); e.preventDefault(); } };
+  const ku = (e) => keys.delete(e.key);
+  window.addEventListener('keydown', kd); window.addEventListener('keyup', ku);
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0; last = now; t += dt;
+    const noise = Math.max(0.15, 1 - hits * 0.18);
+    // intention : vers le pointeur, ou flèches
+    let ix = 0, iy = 0;
+    if (keys.size) { ix = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0); iy = (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0); }
+    else if (aim.active) { ix = (aim.x - C.x) * 4; iy = (aim.y - C.y) * 4; }
+    const m = Math.hypot(ix, iy); if (m > 1) { ix /= m; iy /= m; }
+    const nx = Math.sin(t * 2.3) * 0.6 + Math.sin(t * 5.1 + 1) * 0.4, ny = Math.cos(t * 1.9) * 0.6 + Math.sin(t * 4.3) * 0.4;
+    C.vx += ((ix * 0.55 + nx * 0.35 * noise) - C.vx) * Math.min(1, dt * 6);
+    C.vy += ((iy * 0.55 + ny * 0.35 * noise) - C.vy) * Math.min(1, dt * 6);
+    C.x = Math.min(0.98, Math.max(0.02, C.x + C.vx * dt)); C.y = Math.min(0.96, Math.max(0.04, C.y + C.vy * dt));
+    dot.style.left = `${C.x * 100}%`; dot.style.top = `${C.y * 100}%`;
+    // case sous le curseur
+    const col = Math.min(5, Math.floor(C.x * 6)), row = Math.min(3, Math.floor(C.y * 4));
+    if (!over && row * 6 + col === target) { dwell += dt; } else dwell = Math.max(0, dwell - dt * 2);
+    ring.setAttribute('stroke-dashoffset', String(94.2 * (1 - Math.min(1, dwell / 0.7))));
+    if (!over && dwell >= 0.7) {
+      hits++; dwell = 0; cells[target].classList.remove('lit'); cells[target].classList.add('hit');
+      const done = cells[target]; setTimeout(() => done.classList.remove('hit'), 400);
+      root.querySelector('.sc').textContent = `Cibles ${hits}/5`;
+      if (hits >= 5) { over = true; root.querySelector('h3').textContent = 'Calibration réussie ! Mais un signal inconnu apparaît…'; setTimeout(onDone, 1400); }
+      else pick();
+    }
+    root.querySelector('.nz').textContent = `Bruit du signal ${Math.round(noise * 100)} %`;
+    // tracé de l'activité neuronale
+    wave.clearRect(0, 0, 700, 34); wave.strokeStyle = '#5ff2ff'; wave.beginPath();
+    for (let x = 0; x < 700; x += 4) { const y = 17 + Math.sin(x * 0.08 + t * 12) * 6 * (0.4 + Math.abs(C.vx) + Math.abs(C.vy)) + Math.sin(x * 0.31 + t * 30) * 4 * noise; x ? wave.lineTo(x, y) : wave.moveTo(x, y); }
+    wave.stroke();
+  }
+  pick(); raf = requestAnimationFrame(frame);
+  return () => { cancelAnimationFrame(raf); window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); };
+}
+
+export function start(root, opts) {
+  let cleanup = calibration(root, () => { cleanup(); cleanup = escapeGame(root, opts); });
+  return () => cleanup();
+}
+
+function escapeGame(root, { onSuccess }) {
   root.innerHTML = `<style>${CSS}</style><div class="cyber">
     <div class="status">
-      <div><strong>Un pirate attaque l'implant de Léa.</strong> <span style="color:var(--muted)">Ouvrez les trois verrous de sécurité avant qu'il ne prenne le contrôle de son curseur.</span></div>
+      <div><strong>Phase 2 · Un pirate attaque l'implant de Léa.</strong> <span style="color:var(--muted)">Ouvrez les trois verrous de sécurité avant qu'il ne prenne le contrôle de son curseur.</span></div>
       <div class="locks" aria-label="Verrous"><span data-l="0">🔒</span><span data-l="1">🔒</span><span data-l="2">🔒</span></div>
       <div class="timer" aria-live="off">05:00</div>
     </div>
