@@ -30,7 +30,7 @@ function skyDome(top, horizon) {
 }
 
 // Herbe : brins fins instanciés, plus sombres à la base, qui ondulent au vent
-function grass(count = 42000) {
+function grass(count = 30000) {
   const blade = new THREE.PlaneGeometry(0.035, 0.5, 1, 4);
   blade.translate(0, 0.25, 0);
   const pos = blade.attributes.position;

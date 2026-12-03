@@ -97,6 +97,7 @@ function setEra(i) {
   scene.fog = new THREE.FogExp2(e.fog, e.density);
   bloom.strength = e.bloom;
   renderer.toneMappingExposure = e.exposure ?? 1.1;
+  scene.environmentIntensity = 0.45;
 }
 
 function scrollProgress() {
@@ -176,7 +177,8 @@ function showPortal(i) {
     update(p, t) {
       const e = p * p * (3 - 2 * p);
       camTarget.set(mouse.x * 0.4 * (1 - e), startY + mouse.y * 0.2 * (1 - e) + e * (2.1 - startY), startZ - e * (startZ + 1.5));
-      camera.position.lerp(camTarget, 0.08);
+      const dt = Math.min(0.1, t - (this.lastT ?? t)); this.lastT = t;
+      camera.position.lerp(camTarget, 1 - Math.exp(-dt * 5));
       camera.lookAt(0, (i === 0 ? 4.6 - e * 1.8 : 3.1 - e * 0.9), camera.position.z - 8);
       portal.update(t, e); env.update(t);
       const z = camera.position.z;
@@ -194,8 +196,9 @@ function showChapter(i) {
   // salle de musée
   scene.background = new THREE.Color(0x111111);
   scene.fog = null;
-  renderer.toneMappingExposure = 1.0;
-  bloom.strength = i >= 3 ? 0.4 : 0.08;
+  renderer.toneMappingExposure = i >= 3 ? 1.0 : 0.85;
+  scene.environmentIntensity = 0.15;
+  bloom.strength = i >= 3 ? 0.35 : 0.05;
   const room = createMuseumRoom(i, c, ROMAN[i]);
   group.add(room.group);
   const obj = createObject(c.object);
