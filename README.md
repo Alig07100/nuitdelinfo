@@ -15,6 +15,29 @@ npm run dev     # site, dans un second terminal → http://localhost:5173
 Le site fonctionne aussi sans le serveur MCP : le dernier défi passe alors en simulation locale.
 Ajouter `?debug` à l'adresse affiche un bouton « Passer » dans les mini-jeux, pratique pour une démo.
 
+## Héberger le site
+
+Le site est **statique** : `npm run build` produit un dossier `dist/` à copier sur n'importe quel hébergeur.
+Les chemins sont relatifs, il fonctionne donc à la racine d'un domaine comme dans un sous-dossier (`https://exemple.fr/portails/`).
+Sans serveur MCP, tout le parcours fonctionne et le défi 5 passe en simulation locale.
+
+```bash
+npm install
+npm run build      # → dist/
+npm run preview    # pour vérifier le build en local
+```
+
+**Option rapide (quelques minutes, gratuit)**
+- **Netlify** : glissez le dossier `dist/` sur https://app.netlify.com/drop, ou reliez le repo (commande `npm run build`, dossier `dist`).
+- **Vercel** : importez le repo, framework « Vite », rien d'autre à régler.
+- **GitHub Pages** : `npm run build`, puis publiez le contenu de `dist/` sur une branche `gh-pages` (par exemple `npx gh-pages -d dist`) et activez Pages sur cette branche.
+
+**Votre propre serveur (VPS, nginx)**
+1. `npm run build` puis copiez `dist/` dans `/var/www/portails` (`scp -r dist/* user@serveur:/var/www/portails/`).
+2. Reprenez `deploy/nginx.conf` (domaine à adapter), activez-le et rechargez nginx : `sudo nginx -t && sudo systemctl reload nginx`.
+3. HTTPS : `sudo certbot --nginx -d votre-domaine`.
+4. Facultatif, serveur MCP sur la même machine : `ALLOWED_ORIGINS=https://votre-domaine npm run mcp` (à garder actif avec `pm2` ou un service systemd), puis décommentez les deux blocs `location` de `deploy/nginx.conf`.
+
 ## Parcours
 
 | # | Année | Événement | Objet 3D | Portail | Défi | Mini-jeu |

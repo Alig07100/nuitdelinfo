@@ -7,8 +7,8 @@
 import { API } from '../../bridge.js';
 import { chapters } from '../../chapters/chapters.js';
 
-const MCP_URL = `${API}/mcp`;
-const PUBLIC_URL = API || 'http://localhost:3333';
+const MCP_URL = `${API}mcp`;
+const PUBLIC_URL = (API || "http://localhost:3333/").replace(/\/$/, "");
 const CSS = `
 .mcp { min-height: 100%; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; padding: 18px; max-width: 1200px; margin: 0 auto; }
 @media (max-width: 880px) { .mcp { grid-template-columns: 1fr; } }
@@ -171,7 +171,7 @@ export function start(root, { onSuccess }) {
   async function check() {
     if (local || stopped) return;
     try {
-      const r = await fetch(`${API}/api/state`);
+      const r = await fetch(`${API}api/state`);
       if (!r.ok) throw new Error();
       const s = await r.json();
       if (s.finalOpened) win();
@@ -181,7 +181,7 @@ export function start(root, { onSuccess }) {
   // détection du serveur
   (async () => {
     try {
-      const r = await fetch(`${API}/api/state`);
+      const r = await fetch(`${API}api/state`);
       if (!r.ok) throw new Error();
       badge.classList.add('on');
       stateEl.textContent = `Serveur MCP connecté · ${PUBLIC_URL}/mcp`;
