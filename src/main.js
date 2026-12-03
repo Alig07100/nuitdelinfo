@@ -8,6 +8,7 @@ import { createPortal } from './world/portals.js';
 import { createObject } from './world/objects.js';
 import { createEnvironment, eras } from './world/environment.js';
 import { createMuseumRoom } from './world/museum.js';
+import { createHall } from './world/hall.js';
 import { loadSky } from './world/assets.js';
 import { games } from './games/index.js';
 import { loadProgress, saveProgress } from './progress.js';
@@ -71,6 +72,7 @@ composer.addPass(new OutputPass());
 const scrollEl = document.getElementById('scroll');
 const flash = document.getElementById('flash');
 const progressNav = document.getElementById('progress');
+const keysEl = document.getElementById('keys');
 let progress = loadProgress();
 let stage = null; // { mode, index, group, update(p, t), dispose() }
 let busy = false;
@@ -86,7 +88,7 @@ function disposeTree(obj) {
 }
 
 let sky = null;
-loadSky(renderer).then((s) => { sky = s; if (s) { scene.environment = s.environment; scene.environmentIntensity = 0.45; if (stage?.mode === 'portal' && stage.index === 0) setEra(0); } });
+loadSky(renderer).then((s) => { sky = s; if (s) { scene.environment = s.environment; scene.environmentIntensity = 0.45; if (stage?.mode === 'exterior') setEra(0); } });
 
 function setEra(i) {
   document.body.dataset.era = String(i);
@@ -113,10 +115,10 @@ function renderNav() {
     b.textContent = ROMAN[i];
     const unlocked = i <= progress.reached || progress.finished;
     b.disabled = !unlocked;
-    b.title = unlocked ? `${c.year} · ${c.event}` : 'Portail verrouillé';
+    b.title = unlocked ? `Salle ${ROMAN[i]} · ${c.year} · ${c.event}` : 'Salle verrouillée';
     if (i < progress.reached || progress.finished) b.classList.add('done');
-    if (stage && stage.index === i && stage.mode !== 'finale') b.classList.add('current');
-    b.addEventListener('click', () => unlocked && transition(() => showPortal(i)));
+    if (stage && stage.index === i && stage.mode !== 'exterior') b.classList.add('current');
+    b.addEventListener('click', () => unlocked && transition(() => showHall(i)));
     progressNav.append(b);
   });
 }
@@ -145,49 +147,73 @@ function swapStage(next) {
   pushProgress({ ...progress, mode: stage.mode, chapter: stage.index + 1 });
 }
 
-/* ---------- Étape : portail ---------- */
-function showPortal(i) {
-  const c = chapters[i];
-  setEra(i);
+/* ---------- Constantes du hall ---------- */
+const HALL_CAM = new THREE.Vector3(0, 1.7, 2.5);       // point de vue au centre du hall
+const HALL_POS_EXT = new THREE.Vector3(0, 0.77, -11);  // le hall derrière la façade, vu de dehors
+const ROOM_OFF = new THREE.Vector3(0, 1.98, -10.9);    // salle placée derrière une porte du hall
+const HALL_EXPOSURE = 0.9, HALL_ENV = 0.2;
+const sstep = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+function doorState(d) {
+  if (progress.finished || d <= progress.reached) return 'open';
+  if (d === progress.reached + 1 && progress.keys > 0) return 'key';
+  return 'locked';
+}
+const doorLook = (door, out) => door.root.localToWorld(out.set(0, 1.7, 0));
+const applyLocks = (hall) => hall.doors.forEach((d) => d.setLocked(doorState(d.index) !== 'open'));
+
+function renderKeys() {
+  const has = progress.keys > 0 && !progress.finished && progress.reached < 4;
+  keysEl.hidden = !has;
+  if (has) keysEl.textContent = `🔑 Clé de la salle ${ROMAN[progress.reached + 1]}`;
+}
+
+/* ---------- Étape : l'extérieur, on entre dans le musée ---------- */
+function vestibule() {
+  const v = new THREE.Group();
+  const wall = new THREE.MeshStandardMaterial({ color: 0xe2d8c4, roughness: 0.85 });
+  const floor = new THREE.MeshStandardMaterial({ color: 0xcfc4ad, roughness: 0.4 });
+  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; v.add(o); };
+  const L = 2.1, zc = -0.8;
+  add(new THREE.BoxGeometry(4.4, 0.04, L), floor, 0, 0.77, zc);
+  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.2, 4.7, L), wall, s * 2.2, 0.75 + 2.35, zc);
+  add(new THREE.BoxGeometry(4.6, 0.2, L), wall, 0, 0.75 + 4.6, zc);
+  return v;
+}
+
+function showExterior() {
+  setEra(0);
   const group = new THREE.Group();
-  const portal = createPortal(c.portal);
+  const portal = createPortal('portes');
   group.add(portal.group);
-  const env = createEnvironment(i);
+  const env = createEnvironment(0);
   group.add(env.group);
-  if (i > 0) {
-    const moon = new THREE.DirectionalLight(0xc8d8ff, i < 3 ? 1.4 : 0.6);
-    moon.position.set(-4, 8, 10);
-    group.add(moon);
-  }
-  const intro = i === 0
-    ? `<p class="kicker">Nuit de l'Info 2026 · Retour de 2046</p><h1>Le Musée des réussites</h1>
-       <p class="lede">Projeté vingt ans dans le futur, vous en avez rapporté les plus belles inventions de l'Humanité. Cinq portails mènent à cinq salles ; réussissez le défi de chacune pour ouvrir la suivante.</p>`
-    : `<p class="kicker">Portail ${ROMAN[i]} · ${c.year}</p><h2>${c.portalName}</h2>
-       <p class="lede">Plus vous avancez, plus les portails viennent du futur. Derrière celui-ci : ${c.event.toLowerCase() === 'salle en préparation' ? 'une salle encore en préparation' : c.event}.</p>`;
+  // le grand hall est vraiment derrière les portes du bâtiment : on y entre sans coupure
+  const hall = createHall(chapters, ROMAN, { entranceOpen: true });
+  hall.group.position.copy(HALL_POS_EXT);
+  hall.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  group.add(hall.group, vestibule());
+  group.updateMatrixWorld(true);
+  applyLocks(hall);
+  const focus = Math.min(progress.reached, 4);
   scrollEl.innerHTML = `
-    <section class="screen top">${intro}<p class="hint">Faites défiler pour avancer ↓</p></section>
+    <section class="screen top">
+      <p class="kicker">Nuit de l'Info 2026 · Retour de 2046</p><h1>Le Musée des réussites</h1>
+      <p class="lede">Projeté vingt ans dans le futur, vous en avez rapporté les plus belles inventions de l'Humanité. Dans le grand hall, cinq salles vous attendent : seule la première est ouverte. Réussissez le défi de chaque salle pour gagner la clé de la suivante.</p>
+      <p class="hint">Faites défiler pour entrer ↓</p>
+    </section>
     <section class="spacer"></section>`;
-  camera.fov = 55; camera.updateProjectionMatrix();
-  // la vraie salle du musée est juste derrière la porte : on y entre sans coupure
-  const floorY = i === 0 ? 0.75 : 0;
-  const roomPos = new THREE.Vector3(0, floorY + 1.95 + 0.05, -10.9);
-  const inside = buildRoom(i);
-  inside.group.position.copy(roomPos);
-  inside.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  group.add(inside.group);
-  const endCam = ROOM_CAM.clone().add(roomPos);
-  const endLook = ROOM_LOOK.clone().add(roomPos);
-  // le musée (portail I) est un grand bâtiment : on part de plus loin pour le voir en entier
-  const startZ = i === 0 ? 26 : 13, startY = i === 0 ? 2.4 : 1.7;
-  const start = new THREE.Vector3(0, startY, startZ);
-  const crossE = startZ / (startZ - endCam.z); // moment où l'on franchit la porte
-  const e0 = eras[i];
+  camera.fov = isMobile() ? 70 : 55; camera.updateProjectionMatrix();
+  const endCam = HALL_CAM.clone().add(HALL_POS_EXT);
+  const endLook = doorLook(hall.doors[focus], new THREE.Vector3());
+  const start = new THREE.Vector3(0, 2.4, 26);
+  const crossE = (start.z - 0.35) / (start.z - endCam.z); // moment où l'on franchit la porte du bâtiment
+  const e0 = eras[0];
   camera.position.copy(start);
   camTarget.copy(start);
   const look = new THREE.Vector3(), ahead = new THREE.Vector3();
-  const sstep = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   swapStage({
-    mode: 'portal', index: i, group,
+    mode: 'exterior', index: 0, group,
     update(p, t) {
       const e = p * p * (3 - 2 * p);
       camTarget.lerpVectors(start, endCam, e);
@@ -195,20 +221,188 @@ function showPortal(i) {
       camTarget.y += mouse.y * 0.2 * (1 - e);
       const dt = Math.min(0.1, t - (this.lastT ?? t)); this.lastT = t;
       camera.position.lerp(camTarget, 1 - Math.exp(-dt * 5));
-      ahead.set(camera.position.x, i === 0 ? 4.6 - e * 1.8 : 3.1 - e * 0.9, camera.position.z - 8);
-      const k = sstep(crossE - 0.3, crossE - 0.03, e);
-      look.lerpVectors(ahead, endLook, k);
+      ahead.set(camera.position.x, 4.6 - e * 2.2, camera.position.z - 8);
+      look.lerpVectors(ahead, endLook, sstep(crossE - 0.2, crossE + 0.15, e));
       camera.lookAt(look);
-      // en entrant, l'éclairage glisse vers celui de la salle
-      const inK = sstep(crossE - 0.1, Math.min(1, crossE + 0.1), e);
-      renderer.toneMappingExposure = THREE.MathUtils.lerp(e0.exposure ?? 1.1, ROOM_EXPOSURE(i), inK);
-      scene.environmentIntensity = THREE.MathUtils.lerp(0.45, 0.15, inK);
-      bloom.strength = THREE.MathUtils.lerp(e0.bloom, i >= 3 ? 0.35 : 0.05, inK);
+      // en entrant, l'éclairage glisse vers celui du hall
+      const inK = sstep(crossE - 0.12, crossE + 0.08, e);
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(e0.exposure ?? 1.1, HALL_EXPOSURE, inK);
+      scene.environmentIntensity = THREE.MathUtils.lerp(0.45, HALL_ENV, inK);
+      bloom.strength = THREE.MathUtils.lerp(e0.bloom, 0.05, inK);
       if (scene.fog) scene.fog.density = e0.density * (1 - inK);
-      portal.update(t, e); env.update(t); inside.obj.update(t);
-      if (!busy && p > 0.995 && camera.position.distanceTo(endCam) < 0.1) { busy = true; showChapter(i); window.scrollTo(0, 0); busy = false; }
+      hall.setLight(0.25 + 0.75 * inK);
+      portal.update(t, e + 0.2); env.update(t);
+      if (!busy && p > 0.995 && camera.position.distanceTo(endCam) < 0.1) { busy = true; showHall(focus); window.scrollTo(0, 0); busy = false; }
     },
   });
+}
+
+/* ---------- Étape : le grand hall, on navigue de salle en salle ---------- */
+function showHall(focus = progress.reached, { exitFrom = -1, finale = false } = {}) {
+  focus = Math.max(0, Math.min(4, focus));
+  scene.background = new THREE.Color(0x111111);
+  scene.fog = null;
+  renderer.toneMappingExposure = HALL_EXPOSURE;
+  scene.environmentIntensity = HALL_ENV;
+  bloom.strength = 0.05;
+  camera.fov = isMobile() ? 70 : 55; camera.updateProjectionMatrix();
+  const group = new THREE.Group();
+  const hall = createHall(chapters, ROMAN);
+  group.add(hall.group);
+  group.updateMatrixWorld(true);
+  applyLocks(hall);
+
+  let cur = focus, anim = null, exitRoom = null;
+  const look = new THREE.Vector3(), lookTarget = new THREE.Vector3();
+  doorLook(hall.doors[cur], look);
+  camera.position.copy(HALL_CAM);
+  if (exitFrom >= 0) {
+    // on ressort de la salle : sa porte se referme derrière nous
+    const door = hall.doors[exitFrom];
+    const r = buildRoom(exitFrom); r.group.position.copy(ROOM_OFF); door.root.add(r.group);
+    door.setOpen(1); door.setTarget(0);
+    group.updateMatrixWorld(true);
+    exitRoom = { door, r };
+    camera.position.copy(door.root.localToWorld(new THREE.Vector3(0, 1.75, 1.6)));
+    doorLook(door, look);
+  }
+  camTarget.copy(camera.position);
+
+  const recap = finale ? `
+    <section class="hall-finale card">
+      <p class="kicker">Fin de la visite</p>
+      <h2>Le musée vous remercie</h2>
+      <p>Des premiers écrans tactiles jusqu'à 2046, vous avez ouvert toutes les salles. À vous de construire la suite.</p>
+      <ul class="recap">${chapters.map((c) => `<li><b>${c.year}</b><span>${c.event}</span></li>`).join('')}</ul>
+      <div class="hall-finale-actions"><button type="button" id="finale-close">Continuer la visite</button><button type="button" class="cta" id="restart">Recommencer le voyage</button></div>
+    </section>` : '';
+  scrollEl.innerHTML = `${recap}
+    <section class="hall-ui" aria-label="Grand hall du musée">
+      <p class="kicker">Grand hall · choisissez une salle</p>
+      <div class="hall-row">
+        <button type="button" class="hall-nav" id="hall-prev" aria-label="Salle précédente">◀</button>
+        <div class="hall-info" aria-live="polite">
+          <p class="hall-room" id="hall-room"></p>
+          <h2 id="hall-name"></h2>
+          <p class="hall-status" id="hall-status"></p>
+        </div>
+        <button type="button" class="hall-nav" id="hall-next" aria-label="Salle suivante">▶</button>
+      </div>
+      <button type="button" class="cta" id="hall-act"></button>
+    </section>`;
+  const ui = scrollEl.querySelector('.hall-ui');
+  const $ = (id) => document.getElementById(id);
+  if (finale) {
+    ui.classList.add('leaving'); // le hall réapparaît quand on ferme le bilan
+    $('finale-close').onclick = () => { scrollEl.querySelector('.hall-finale').remove(); ui.classList.remove('leaving'); };
+    $('restart').onclick = () => {
+      progress = { reached: 0, finished: false, keys: 0 }; saveProgress(progress); renderKeys();
+      transition(showExterior);
+    };
+  }
+
+  function refresh() {
+    const c = chapters[cur];
+    const st = doorState(cur);
+    document.body.dataset.era = String(cur);
+    $('hall-room').textContent = `Salle ${ROMAN[cur]} · ${c.year}`;
+    $('hall-name').textContent = c.event;
+    $('hall-status').textContent = st === 'open'
+      ? (progress.finished || cur < progress.reached ? 'Défi réussi ✓' : 'Salle ouverte')
+      : st === 'key' ? 'Verrouillée · vous avez la clé 🔑'
+      : cur === progress.reached + 1 ? `Verrouillée · réussissez le défi de la salle ${ROMAN[cur - 1]} pour gagner la clé`
+      : 'Verrouillée 🔒';
+    const act = $('hall-act');
+    act.textContent = st === 'open' ? 'Entrer dans la salle' : st === 'key' ? 'Utiliser la clé 🔑' : 'Porte verrouillée 🔒';
+    act.disabled = st === 'locked';
+    act.classList.toggle('key', st === 'key');
+    $('hall-prev').disabled = cur === 0;
+    $('hall-next').disabled = cur === chapters.length - 1;
+    doorLook(hall.doors[cur], lookTarget);
+    if (stage) { stage.index = cur; renderNav(); }
+  }
+  function select(d) {
+    if (anim || d < 0 || d >= chapters.length) return;
+    cur = d; refresh();
+  }
+  function enter(d) {
+    const door = hall.doors[d];
+    const r = buildRoom(d); r.group.position.copy(ROOM_OFF); door.root.add(r.group);
+    group.updateMatrixWorld(true);
+    door.setTarget(1);
+    const V = THREE.Vector3;
+    anim = {
+      d, r, t0: null,
+      A: camera.position.clone(), B: door.root.localToWorld(new V(0, 1.75, 1.8)),
+      C: door.root.localToWorld(ROOM_CAM.clone().add(ROOM_OFF)),
+      L0: look.clone(), Ld: doorLook(door, new V()),
+      L1: door.root.localToWorld(ROOM_LOOK.clone().add(ROOM_OFF)),
+    };
+    ui.classList.add('leaving');
+    scrollEl.querySelector('.hall-finale')?.remove();
+  }
+  function act() {
+    if (anim || busy) return;
+    const st = doorState(cur);
+    if (st === 'key') {
+      // la clé ouvre la salle suivante
+      progress.reached = cur; progress.keys = 0; saveProgress(progress);
+      pushProgress({ ...progress, mode: 'hall', chapter: cur + 1 });
+      renderKeys(); hall.doors[cur].setLocked(false); refresh();
+      setTimeout(() => stage?.hall === hall && enter(cur), 500);
+    } else if (st === 'open') enter(cur);
+  }
+  $('hall-prev').onclick = () => select(cur - 1);
+  $('hall-next').onclick = () => select(cur + 1);
+  $('hall-act').onclick = act;
+
+  const ray = new THREE.Raycaster();
+  const roots = hall.doors.map((d) => d.root);
+  swapStage({
+    mode: 'hall', index: cur, group, hall,
+    onKey(e) {
+      if (e.key === 'ArrowLeft') { select(cur - 1); e.preventDefault(); }
+      else if (e.key === 'ArrowRight') { select(cur + 1); e.preventDefault(); }
+      else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) { act(); e.preventDefault(); }
+    },
+    onClick(ndc) {
+      ray.setFromCamera(ndc, camera);
+      const hit = ray.intersectObjects(roots, true)[0];
+      if (!hit) return;
+      let o = hit.object; while (o && !roots.includes(o)) o = o.parent;
+      const d = roots.indexOf(o);
+      if (d < 0) return;
+      if (d === cur) act(); else select(d);
+    },
+    update(p, t) {
+      const dt = Math.min(0.1, t - (this.lastT ?? t)); this.lastT = t;
+      hall.doors.forEach((d) => d.update(dt));
+      if (exitRoom) {
+        exitRoom.r.obj.update(t);
+        if (exitRoom.door.open === 0) { exitRoom.door.root.remove(exitRoom.r.group); disposeTree(exitRoom.r.group); exitRoom = null; }
+      }
+      if (anim) {
+        anim.t0 ??= t;
+        const s = Math.min(1, (t - anim.t0) / 3.4);
+        const s1 = sstep(0, 0.38, s), s2 = sstep(0.38, 1, s);
+        if (s < 0.38) { camera.position.lerpVectors(anim.A, anim.B, s1); look.lerpVectors(anim.L0, anim.Ld, s1); }
+        else { camera.position.lerpVectors(anim.B, anim.C, s2); look.lerpVectors(anim.Ld, anim.L1, s2); }
+        camera.lookAt(look);
+        const inK = sstep(0.5, 0.75, s);
+        renderer.toneMappingExposure = THREE.MathUtils.lerp(HALL_EXPOSURE, ROOM_EXPOSURE(anim.d), inK);
+        scene.environmentIntensity = THREE.MathUtils.lerp(HALL_ENV, 0.15, inK);
+        bloom.strength = THREE.MathUtils.lerp(0.05, anim.d >= 3 ? 0.35 : 0.05, inK);
+        anim.r.obj.update(t);
+        if (s >= 1) { const d = anim.d; anim = null; showChapter(d); window.scrollTo(0, 0); }
+        return;
+      }
+      camTarget.set(HALL_CAM.x + mouse.x * 0.25, HALL_CAM.y + mouse.y * 0.12, HALL_CAM.z);
+      camera.position.lerp(camTarget, 1 - Math.exp(-dt * (exitRoom ? 2.5 : 4)));
+      look.lerp(lookTarget, 1 - Math.exp(-dt * 4));
+      camera.lookAt(look);
+    },
+  });
+  refresh();
 }
 
 /* ---------- Salle de musée (partagée par le portail et le chapitre) ---------- */
@@ -252,6 +446,7 @@ function showChapter(i) {
   group.add(roomGroup);
 
   scrollEl.innerHTML = `
+    <button type="button" class="back-hall" id="back-hall">← Retour au grand hall</button>
     <section class="screen top">
       <p class="kicker">Salle ${ROMAN[i]} · ${c.year}</p>
       <h2>${c.event}</h2>
@@ -263,11 +458,12 @@ function showChapter(i) {
       </article></section>`).join('')}
     <section class="end"><article class="card">
       <p class="year">Défi ${ROMAN[i]} · ${c.challenge}</p>
-      <h3>${i === 4 ? 'Ouvrez le dernier portail' : 'La salle suivante est verrouillée'}</h3>
-      <p>${i === 4 ? 'Réussissez ce dernier défi pour clore le voyage.' : 'Réussissez le mini-jeu pour le déverrouiller.'}</p>
+      <h3>${i === 4 ? 'Le dernier défi' : `La salle ${ROMAN[i + 1]} est verrouillée`}</h3>
+      <p>${i === 4 ? 'Réussissez ce dernier défi pour clore le voyage.' : `Réussissez le mini-jeu pour gagner la clé de la salle ${ROMAN[i + 1]}.`}</p>
       <button type="button" class="cta" id="play">Relever le défi</button>
     </article></section>`;
   document.getElementById('play').addEventListener('click', () => openGame(i));
+  document.getElementById('back-hall').addEventListener('click', () => transition(() => showHall(i, { exitFrom: i })));
   const cards = [...scrollEl.querySelectorAll('.card')];
   camera.position.copy(ROOM_CAM);
   camTarget.copy(ROOM_CAM);
@@ -290,46 +486,6 @@ function showChapter(i) {
         card.style.opacity = o.toFixed(3);
         card.style.transform = `translateY(${(1 - o) * 24}px)`;
       }
-    },
-  });
-}
-
-/* ---------- Étape : fin ---------- */
-function showFinale() {
-  setEra(4);
-  bloom.strength = 0.8;
-  const group = new THREE.Group();
-  const portals = chapters.map((c, i) => {
-    const p = createPortal(c.portal);
-    const a = Math.PI * (0.15 + (i / 4) * 0.7);
-    p.group.position.set(Math.cos(a) * -9, 0, -Math.sin(a) * 9 + 2);
-    p.group.lookAt(0, 0, 2);
-    p.group.scale.setScalar(0.8);
-    group.add(p.group);
-    return p;
-  });
-  const env = createEnvironment(4);
-  group.add(env.group);
-  scrollEl.innerHTML = `
-    <section class="screen top">
-      <p class="kicker">Fin de la visite</p>
-      <h2>Le musée vous remercie</h2>
-      <p class="lede">Des premiers écrans tactiles jusqu'à 2046, vous avez parcouru les réussites qui façonnent notre avenir. À vous de construire la suite.</p>
-      <ul class="recap">${chapters.map((c) => `<li><b>${c.year}</b><span>${c.event}</span></li>`).join('')}</ul>
-      <div><button type="button" class="cta" id="restart">Recommencer le voyage</button></div>
-    </section>`;
-  document.getElementById('restart').addEventListener('click', () => {
-    progress = { reached: 0, finished: false }; saveProgress(progress);
-    transition(() => showPortal(0));
-  });
-  camera.position.set(0, 2.5, 6);
-  swapStage({
-    mode: 'finale', index: 4, group,
-    update(p, t) {
-      portals.forEach((po) => po.update(t));
-      env.update(t);
-      camera.position.set(Math.sin(t * 0.1) * 2, 2.4, 6 + Math.cos(t * 0.1));
-      camera.lookAt(0, 2, -4);
     },
   });
 }
@@ -380,24 +536,38 @@ function closeGame(silent) {
 
 function winGame(i) {
   const last = i === chapters.length - 1;
+  let gotKey = false;
   if (last) progress.finished = true;
-  else progress.reached = Math.max(progress.reached, i + 1);
+  else if (i === progress.reached && !progress.finished && !progress.keys) { progress.keys = 1; gotKey = true; }
   saveProgress(progress);
+  renderKeys();
   pushProgress({ ...progress, mode: 'chapter', chapter: i + 1 });
-  document.getElementById('win-title').textContent = last ? 'Le dernier portail est ouvert' : `${chapters[i + 1].portalName} s'éveille`;
+  const nextOpen = !last && doorState(i + 1) === 'open';
+  document.getElementById('win-title').textContent = last ? 'Toutes les salles sont ouvertes'
+    : nextOpen ? 'Défi réussi' : `Vous obtenez la clé de la salle ${ROMAN[i + 1]} 🔑`;
   document.getElementById('win-text').textContent = last
     ? 'Vous avez relevé les cinq défis. Il est temps de regarder le chemin parcouru.'
-    : `Direction ${chapters[i + 1].year} : ${chapters[i + 1].event}.`;
+    : nextOpen ? `La salle ${ROMAN[i + 1]} est déjà ouverte.`
+    : `Retournez dans le grand hall et utilisez-la sur la porte de la salle ${ROMAN[i + 1]}.`;
   const next = document.getElementById('win-next');
-  next.textContent = last ? 'Voir la fin du voyage' : 'Traverser le portail suivant';
-  next.onclick = () => transition(() => (last ? showFinale() : showPortal(i + 1)));
+  next.textContent = last ? 'Voir la fin du voyage' : 'Retour au grand hall';
+  next.onclick = () => transition(() => showHall(last ? i : i + 1, { exitFrom: i, finale: last }));
   winEl.hidden = false;
   next.focus();
 }
 
 document.getElementById('game-close').addEventListener('click', () => closeGame(false));
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !gameEl.hidden && winEl.hidden) closeGame(false); });
-document.getElementById('brand').addEventListener('click', () => transition(() => showPortal(0)));
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !gameEl.hidden && winEl.hidden) closeGame(false);
+  else if (gameEl.hidden && !busy) stage?.onKey?.(e);
+});
+// clic sur une porte du hall
+window.addEventListener('click', (e) => {
+  if (!gameEl.hidden || busy || !stage?.onClick) return;
+  if (e.target.closest('button, a, .card, .hall-ui, #hud')) return;
+  stage.onClick(new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1));
+});
+document.getElementById('brand').addEventListener('click', () => transition(showExterior));
 
 /* ---------- Boucle ---------- */
 window.addEventListener('pointermove', (e) => {
@@ -414,7 +584,7 @@ const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const t = clock.getElapsedTime();
   if (stage && gameEl.hidden) stage.update(scrollProgress(), t);
-  if (gameEl.hidden || stage?.mode === 'finale') composer.render();
+  if (gameEl.hidden) composer.render();
 });
 
 /* ---------- Démarrage ---------- */
@@ -427,5 +597,5 @@ startBridge({
   getProgress: () => progress,
 });
 
-if (progress.finished) showFinale();
-else showPortal(progress.reached);
+renderKeys();
+showExterior();

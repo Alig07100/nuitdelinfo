@@ -134,3 +134,46 @@ button { font: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .hint { animation: none; }
 }
+
+/* Clé en poche */
+.keys {
+  margin-left: auto; margin-right: 12px; padding: 7px 14px; border-radius: 999px;
+  background: rgba(10, 12, 16, .6); border: 1px solid #e8c25a; color: #f3d98a;
+  font-size: .8rem; font-weight: 600; backdrop-filter: blur(6px);
+  animation: key-in .6s ease;
+}
+@keyframes key-in { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Grand hall */
+.hall-ui {
+  position: fixed; left: 50%; bottom: 4vh; transform: translateX(-50%); z-index: 5;
+  width: min(560px, calc(100vw - 32px)); padding: 16px 18px 18px; text-align: center;
+  background: rgba(10, 12, 16, .72); border: 1px solid var(--line); border-radius: 18px;
+  backdrop-filter: blur(8px); pointer-events: auto; transition: opacity .5s, transform .5s;
+}
+.hall-ui.leaving { opacity: 0; transform: translate(-50%, 20px); pointer-events: none; }
+.hall-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.hall-info { flex: 1; min-width: 0; }
+.hall-info h2 { font-family: var(--display); font-size: clamp(1.1rem, 3vw, 1.5rem); margin: 2px 0; }
+.hall-room { font-family: var(--mono); font-size: .78rem; color: var(--accent); letter-spacing: .12em; }
+.hall-status { color: var(--muted); font-size: .9rem; }
+.hall-nav {
+  width: 44px; height: 44px; flex: none; border-radius: 50%; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .06); color: var(--ink); font-size: 1rem;
+}
+.hall-nav:disabled { opacity: .3; cursor: not-allowed; }
+.hall-ui .cta { margin-top: 12px; }
+.hall-ui .cta:disabled { background: transparent; color: var(--muted); border-color: var(--line); box-shadow: none; cursor: not-allowed; transform: none; }
+.hall-ui .cta.key { background: #e8c25a; border-color: #e8c25a; box-shadow: 0 0 30px rgba(232, 194, 90, .5); }
+.hall-finale {
+  position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 6;
+  width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 100px); overflow: auto; text-align: center;
+}
+.hall-finale-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; align-items: center; }
+.hall-finale-actions button:not(.cta) { margin-top: 1.2rem; padding: 12px 20px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+.back-hall {
+  position: fixed; top: 64px; left: 16px; z-index: 5; padding: 9px 16px; border-radius: 999px;
+  border: 1px solid var(--line); background: rgba(10, 12, 16, .65); color: var(--ink);
+  font-size: .85rem; backdrop-filter: blur(6px);
+}
+.back-hall:hover { border-color: var(--accent); }

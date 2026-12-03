@@ -1,0 +1,253 @@
+import * as THREE from 'three';
+import { texture } from './assets.js';
+
+// Grand hall circulaire du musée. L'entrée (venant de l'extérieur) est au sud (+z),
+// les 5 portes de salles sont réparties sur l'arc nord, de la plus ancienne à la plus futuriste.
+export const HALL_R = 9;
+export const DOOR_ANGLES = [-56, -28, 0, 28, 56].map((d) => THREE.MathUtils.degToRad(d));
+const DW = 2.4, DH = 3.4;     // ouverture d'une porte
+const FRAME_W = 4.2, WALL_H = 7;
+
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+function plankTex() {
+  return canvasTex(256, 512, (x) => {
+    for (let i = 0; i < 4; i++) {
+      const g = x.createLinearGradient(i * 64, 0, i * 64 + 64, 0);
+      g.addColorStop(0, '#4a2c17'); g.addColorStop(0.5, '#6e4426'); g.addColorStop(1, '#3f2513');
+      x.fillStyle = g; x.fillRect(i * 64, 0, 64, 512);
+      x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 3; x.strokeRect(i * 64, 0, 64, 512);
+      for (let k = 0; k < 12; k++) { x.strokeStyle = 'rgba(30,15,5,.25)'; x.lineWidth = 1; x.beginPath(); const xx = i * 64 + 6 + Math.random() * 52; x.moveTo(xx, 0); x.bezierCurveTo(xx + 8, 170, xx - 8, 340, xx + 4, 512); x.stroke(); }
+    }
+  });
+}
+
+// Pan de mur percé d'une ouverture, centré sur la porte (origine au sol, +z vers le centre du hall)
+function framedWall(hole, mat) {
+  const s = new THREE.Shape();
+  s.moveTo(-FRAME_W / 2, 0); s.lineTo(FRAME_W / 2, 0); s.lineTo(FRAME_W / 2, WALL_H); s.lineTo(-FRAME_W / 2, WALL_H); s.lineTo(-FRAME_W / 2, 0);
+  s.holes.push(hole);
+  const m = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.35, bevelEnabled: false, curveSegments: 40 }), mat);
+  m.position.z = -0.35; m.castShadow = m.receiveShadow = true;
+  return m;
+}
+const rectHole = () => { const h = new THREE.Path(); h.moveTo(-DW / 2, 0); h.lineTo(-DW / 2, DH); h.lineTo(DW / 2, DH); h.lineTo(DW / 2, 0); h.lineTo(-DW / 2, 0); return h; };
+const archHole = () => { const h = new THREE.Path(); h.moveTo(-DW / 2, 0); h.lineTo(-DW / 2, DH - DW / 2); h.absarc(0, DH - DW / 2, DW / 2, Math.PI, 0, true); h.lineTo(DW / 2, 0); h.lineTo(-DW / 2, 0); return h; };
+const CY = 1.85, CR = 1.45; // portes rondes
+const circleHole = () => { const h = new THREE.Path(); h.absarc(0, CY, CR, 0, Math.PI * 2, true); return h; };
+
+// ---- Les 5 portes, de la plus ancienne à la plus futuriste ----
+function doorWood() {
+  const g = new THREE.Group();
+  g.add(framedWall(rectHole(), new THREE.MeshStandardMaterial({ color: 0xd9cdb6, roughness: 0.8 })));
+  const stone = new THREE.MeshStandardMaterial({ color: 0xc9bb9e, roughness: 0.7 });
+  for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.3, DH + 0.3, 0.2), stone); p.position.set(s * (DW / 2 + 0.15), (DH + 0.3) / 2, 0.08); g.add(p); }
+  const top = new THREE.Mesh(new THREE.BoxGeometry(DW + 0.9, 0.35, 0.3), stone); top.position.set(0, DH + 0.35, 0.1); g.add(top);
+  const wood = new THREE.MeshStandardMaterial({ map: plankTex(), roughness: 0.7 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.9, roughness: 0.3 });
+  const leaves = [-1, 1].map((s) => {
+    const pivot = new THREE.Group(); pivot.position.set(s * DW / 2, 0, -0.1);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(DW / 2, DH, 0.1), wood); leaf.position.set(-s * DW / 4, DH / 2, 0); pivot.add(leaf);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(DW / 2 - 0.3, DH * 0.38, 0.03), wood); panel.position.set(-s * DW / 4, DH * 0.7, 0.06); pivot.add(panel);
+    const panel2 = panel.clone(); panel2.position.y = DH * 0.27; pivot.add(panel2);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), brass); knob.position.set(-s * (DW / 2 - 0.15), DH * 0.48, 0.08); pivot.add(knob);
+    g.add(pivot); return { pivot, s };
+  });
+  return { group: g, open: (o) => leaves.forEach(({ pivot, s }) => { pivot.rotation.y = s * o * 1.7; }) };
+}
+function doorSliding() {
+  const g = new THREE.Group();
+  g.add(framedWall(rectHole(), new THREE.MeshStandardMaterial({ color: 0xb9b6ae, roughness: 0.85 })));
+  const alu = new THREE.MeshStandardMaterial({ color: 0xcfd3d8, metalness: 0.9, roughness: 0.3 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x9fd3ff, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.3 });
+  const head = new THREE.Mesh(new THREE.BoxGeometry(DW + 0.4, 0.22, 0.25), alu); head.position.set(0, DH + 0.11, 0.05); g.add(head);
+  const panels = [-1, 1].map((s) => {
+    const p = new THREE.Group();
+    const gl = new THREE.Mesh(new THREE.BoxGeometry(DW / 2 - 0.04, DH - 0.06, 0.03), glass); gl.position.y = DH / 2; p.add(gl);
+    for (const [w, h, x, y] of [[DW / 2, 0.06, 0, DH - 0.03], [DW / 2, 0.06, 0, 0.03], [0.06, DH, s * (DW / 4 - 0.03), DH / 2], [0.06, DH, -s * (DW / 4 - 0.03), DH / 2]]) {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), alu); f.position.set(x, y, 0); p.add(f);
+    }
+    p.position.set(s * DW / 4, 0, -0.1); g.add(p); return { p, s };
+  });
+  return { group: g, open: (o) => panels.forEach(({ p, s }) => { p.position.x = s * (DW / 4 + o * (DW / 2 - 0.05)); }) };
+}
+function doorArch() {
+  const g = new THREE.Group();
+  g.add(framedWall(archHole(), new THREE.MeshStandardMaterial({ color: 0xf1f4f8, roughness: 0.3, metalness: 0.1 })));
+  const pts = [];
+  for (let i = 0; i <= 50; i++) {
+    const t = i / 50;
+    if (t < 0.3) pts.push(new THREE.Vector3(-DW / 2 - 0.06, (t / 0.3) * (DH - DW / 2), 0.02));
+    else if (t > 0.7) pts.push(new THREE.Vector3(DW / 2 + 0.06, (1 - (t - 0.7) / 0.3) * (DH - DW / 2), 0.02));
+    else { const a = Math.PI - ((t - 0.3) / 0.4) * Math.PI; pts.push(new THREE.Vector3(Math.cos(a) * (DW / 2 + 0.06), DH - DW / 2 + Math.sin(a) * (DW / 2 + 0.06), 0.02)); }
+  }
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 100, 0.025, 6), new THREE.MeshBasicMaterial({ color: 0x7ff6ff })));
+  // panneau blanc qui monte dans le mur
+  const shape = new THREE.Shape(); shape.moveTo(-DW / 2, 0); shape.lineTo(-DW / 2, DH - DW / 2); shape.absarc(0, DH - DW / 2, DW / 2, Math.PI, 0, true); shape.lineTo(DW / 2, 0); shape.lineTo(-DW / 2, 0);
+  const panel = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false, curveSegments: 32 }), new THREE.MeshStandardMaterial({ color: 0xdfe7ee, roughness: 0.25, metalness: 0.2 }));
+  panel.position.z = -0.2; g.add(panel);
+  // le panneau coulisse dans l'épaisseur du mur, au-dessus de l'ouverture
+  return { group: g, open: (o) => { panel.position.y = o * (DH + 0.1); } };
+}
+function doorRing() {
+  const g = new THREE.Group();
+  g.add(framedWall(circleHole(), new THREE.MeshStandardMaterial({ color: 0x1c1626, metalness: 0.6, roughness: 0.25 })));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(CR + 0.05, 0.05, 8, 64), new THREE.MeshBasicMaterial({ color: 0xff4fd8 }));
+  ring.position.set(0, CY, 0.02); g.add(ring);
+  const halves = [-1, 1].map((s) => {
+    const sh = new THREE.Shape(); sh.absarc(0, 0, CR, s > 0 ? -Math.PI / 2 : Math.PI / 2, s > 0 ? Math.PI / 2 : Math.PI * 1.5, false); sh.lineTo(0, 0);
+    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: false, curveSegments: 32 }), new THREE.MeshStandardMaterial({ color: 0x2a2036, metalness: 0.8, roughness: 0.3 }));
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.03, CR * 2, 0.06), new THREE.MeshBasicMaterial({ color: 0xff4fd8 }));
+    edge.position.set(0, 0, 0.03); m.add(edge);
+    m.position.set(0, CY, -0.2); g.add(m); return { m, s };
+  });
+  return { group: g, open: (o) => halves.forEach(({ m, s }) => { m.position.x = s * o * (CR * 2 + 0.1); }) };
+}
+function doorIris() {
+  const g = new THREE.Group();
+  g.add(framedWall(circleHole(), new THREE.MeshStandardMaterial({ color: 0x14122a, metalness: 0.75, roughness: 0.3 })));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(CR + 0.08, 0.08, 10, 64), new THREE.MeshStandardMaterial({ color: 0xd9c8ff, emissive: 0x6a3cff, emissiveIntensity: 0.6, metalness: 0.7, roughness: 0.2 }));
+  ring.position.set(0, CY, 0.02); g.add(ring);
+  const petals = [];
+  const N = 8;
+  for (let k = 0; k < N; k++) {
+    const piv = new THREE.Group(); piv.position.set(0, CY, -0.2 - k * 0.002); piv.rotation.z = (k / N) * Math.PI * 2;
+    const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(CR + 0.05, -0.2); sh.absarc(0, 0, CR + 0.05, -0.15, (Math.PI * 2) / N + 0.1, false); sh.lineTo(0, 0);
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(sh, 12), new THREE.MeshStandardMaterial({ color: 0x2b2550, metalness: 0.8, roughness: 0.3, side: THREE.DoubleSide }));
+    const arm = new THREE.Group(); arm.add(m); piv.add(arm); g.add(piv); petals.push(arm);
+  }
+  return { group: g, open: (o) => petals.forEach((a) => { a.position.x = o * (CR + 0.2); a.rotation.z = o * 0.6; a.scale.setScalar(1 - o * 0.3); }) };
+}
+const BUILDERS = { portes: doorWood, coulissantes: doorSliding, arche: doorArch, anneau: doorRing, vortex: doorIris };
+
+function plaque(text, sub, color) {
+  return new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.62), new THREE.MeshStandardMaterial({
+    roughness: 0.4, metalness: 0.5,
+    map: canvasTex(640, 152, (x, w, h) => {
+      x.fillStyle = '#b8955a'; x.fillRect(0, 0, w, h); x.fillStyle = '#e3c78e'; x.fillRect(6, 6, w - 12, h - 12);
+      x.fillStyle = '#2a1e0f'; x.textAlign = 'center';
+      x.font = '600 44px Cinzel, serif'; x.fillText(text, w / 2, 62);
+      let size = 34; do { x.font = `500 ${size}px Inter, sans-serif`; size -= 2; } while (x.measureText(sub).width > w - 40);
+      x.fillStyle = color; x.fillText(sub, w / 2, 118);
+    }),
+  }));
+}
+function lockSign() {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(0.22, 32), new THREE.MeshBasicMaterial({
+    transparent: true,
+    map: canvasTex(128, 128, (x) => { x.fillStyle = 'rgba(20,16,10,.85)'; x.beginPath(); x.arc(64, 64, 62, 0, Math.PI * 2); x.fill(); x.font = '72px serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('🔒', 64, 70); }),
+  }));
+  return m;
+}
+
+export function createHall(chapters, roman, { entranceOpen = false } = {}) {
+  const g = new THREE.Group();
+  // sol en marbre et rosace centrale
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(HALL_R + 0.5, 64), new THREE.MeshStandardMaterial({
+    map: texture('FloorsCheckerboard_S_Diffuse.jpg', { repeat: [6, 6] }), normalMap: texture('FloorsCheckerboard_S_Normal.jpg', { repeat: [6, 6], srgb: false }), roughness: 0.15, color: 0xf2ece0,
+  }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; floor.receiveShadow = true; g.add(floor);
+  const rosette = new THREE.Mesh(new THREE.CircleGeometry(2.6, 64), new THREE.MeshStandardMaterial({
+    roughness: 0.2, metalness: 0.3,
+    map: canvasTex(1024, 1024, (x, w) => {
+      x.fillStyle = '#1d2a3a'; x.beginPath(); x.arc(512, 512, 510, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = '#c9a24a'; x.lineWidth = 14; x.beginPath(); x.arc(512, 512, 490, 0, Math.PI * 2); x.stroke();
+      x.lineWidth = 6; x.beginPath(); x.arc(512, 512, 330, 0, Math.PI * 2); x.stroke();
+      for (let k = 0; k < 16; k++) { x.save(); x.translate(512, 512); x.rotate((k / 16) * Math.PI * 2); x.fillStyle = k % 2 ? '#c9a24a' : '#e8dcc0'; x.beginPath(); x.moveTo(0, -320); x.lineTo(24, -200); x.lineTo(0, -120); x.lineTo(-24, -200); x.fill(); x.restore(); }
+      x.fillStyle = '#e8dcc0'; x.font = '600 64px Cinzel, serif'; x.textAlign = 'center'; x.fillText('MUSÉE', 512, 500); x.font = '500 48px Cinzel, serif'; x.fillText('2006 · 2046', 512, 570);
+      x.font = '600 40px Cinzel, serif';
+      const txt = ' DES RÉUSSITES DE L’HUMANITÉ ✦ DES RÉUSSITES DE L’HUMANITÉ ✦';
+      for (let k = 0; k < txt.length; k++) { x.save(); x.translate(512, 512); x.rotate((k / txt.length) * Math.PI * 2); x.fillText(txt[k], 0, -400); x.restore(); }
+      void w;
+    }),
+  }));
+  rosette.rotation.x = -Math.PI / 2; rosette.position.y = 0.02; rosette.receiveShadow = true; g.add(rosette);
+
+  // murs circulaires, avec des trous pour l'entrée (sud) et les 5 portes (nord)
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xe9e0cc, roughness: 0.85 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xc9b48a, roughness: 0.5, metalness: 0.2 });
+  const SEG = 96;
+  const gaps = [...DOOR_ANGLES.map((a) => ({ a, half: 0.185 })), { a: Math.PI, half: 0.185 }];
+  for (let k = 0; k < SEG; k++) {
+    const a = (k / SEG) * Math.PI * 2 - Math.PI;
+    const near = gaps.some(({ a: ga, half }) => Math.abs(Math.atan2(Math.sin(a - ga), Math.cos(a - ga))) < half);
+    const w = (2 * Math.PI * HALL_R) / SEG + 0.02;
+    const pos = new THREE.Vector3(Math.sin(a) * HALL_R, 0, -Math.cos(a) * HALL_R);
+    if (!near) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(w, WALL_H, 0.3), wallMat);
+      panel.position.set(pos.x, WALL_H / 2, pos.z); panel.rotation.y = -a; panel.castShadow = panel.receiveShadow = true; g.add(panel);
+    }
+    for (const [y, h] of [[0.12, 0.24], [WALL_H - 0.2, 0.3]]) {
+      if (near && y < 1) continue;
+      const tr = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.4), trimMat);
+      tr.position.set(pos.x * 0.995, y, pos.z * 0.995); tr.rotation.y = -a; g.add(tr);
+    }
+  }
+  // pilastres entre les portes
+  const pil = new THREE.MeshStandardMaterial({ color: 0xf2ebdc, roughness: 0.5 });
+  for (const a of [-70, -42, -14, 14, 42, 70, -100, 100, -135, 135].map((d) => THREE.MathUtils.degToRad(d))) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, WALL_H - 0.4, 20), pil);
+    p.position.set(Math.sin(a) * (HALL_R - 0.35), (WALL_H - 0.4) / 2, -Math.cos(a) * (HALL_R - 0.35)); p.castShadow = true; g.add(p);
+  }
+  // coupole à caissons et oculus
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(HALL_R + 0.2, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({
+    side: THREE.BackSide, roughness: 0.9,
+    map: canvasTex(1024, 512, (x, w, h) => { x.fillStyle = '#efe6d2'; x.fillRect(0, 0, w, h); for (let r = 0; r < 6; r++) for (let c = 0; c < 24; c++) { x.fillStyle = 'rgba(150,125,85,.25)'; x.fillRect(c * (w / 24) + 6, r * (h / 6) + 6, w / 24 - 12, h / 6 - 12); x.strokeStyle = 'rgba(201,164,74,.5)'; x.strokeRect(c * (w / 24) + 6, r * (h / 6) + 6, w / 24 - 12, h / 6 - 12); } }),
+  }));
+  dome.scale.y = 0.45; dome.position.y = WALL_H; g.add(dome);
+  const oculus = new THREE.Mesh(new THREE.CircleGeometry(1.4, 48), new THREE.MeshBasicMaterial({ color: 0xdff0ff }));
+  oculus.rotation.x = Math.PI / 2; oculus.position.y = WALL_H + (HALL_R + 0.2) * 0.45 - 0.05; g.add(oculus);
+
+  // bancs
+  const bench = new THREE.MeshStandardMaterial({ color: 0x3a2a1e, roughness: 0.5 });
+  for (const s of [-1, 1]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(2, 0.12, 0.6), bench); b.position.set(s * 5.5, 0.45, 3.8); b.rotation.y = s * 0.6; g.add(b);
+    for (const dx of [-0.8, 0.8]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.5), bench); l.position.set(dx, -0.22, 0); b.add(l); }
+  }
+
+  // éclairage
+  const hemi = new THREE.HemisphereLight(0xfff4e0, 0x5a4a38, 0.55); g.add(hemi);
+  const sky = new THREE.PointLight(0xeaf4ff, 18, 14, 1.2); sky.position.set(0, WALL_H + 2, 0); g.add(sky);
+  const lights = [hemi, sky];
+
+  // entrée principale (côté extérieur), mêmes portes en bois que la salle I
+  const entrance = new THREE.Group();
+  entrance.position.set(0, 0, HALL_R - 0.05); entrance.rotation.y = -Math.PI;
+  const ed = doorWood(); entrance.add(ed.group); ed.open(entranceOpen ? 1 : 0);
+  const exitSign = plaque('GRAND HALL', 'Musée des réussites · 2006 – 2046', '#4a3a24');
+  exitSign.position.set(0, DH + 1.05, 0.08); exitSign.rotation.y = Math.PI; exitSign.position.z = -0.4; entrance.add(exitSign);
+  g.add(entrance);
+
+  // portes
+  const doors = chapters.map((c, i) => {
+    const a = DOOR_ANGLES[i];
+    const root = new THREE.Group();
+    root.position.set(Math.sin(a) * (HALL_R - 0.05), 0, -Math.cos(a) * (HALL_R - 0.05));
+    root.rotation.y = -a; // +z local vers le centre du hall
+    const d = BUILDERS[c.portal] ? BUILDERS[c.portal]() : doorWood();
+    root.add(d.group);
+    const pl = plaque(`SALLE ${roman[i]}`, c.year.includes('?') ? 'Salle en préparation' : `${c.year} · ${c.event}`, '#4a3a24');
+    pl.position.set(0, DH + 1.05, 0.08); root.add(pl);
+    const lock = lockSign(); lock.position.set(0, DH * 0.5, 0.25); root.add(lock);
+    const light = new THREE.SpotLight(0xfff1d6, 14, 9, 0.5, 0.6, 1.4);
+    light.position.set(0, WALL_H - 0.6, 2.2); light.target.position.set(0, 1.2, 0); root.add(light, light.target); lights.push(light);
+    g.add(root);
+    let open = 0, target = 0;
+    return {
+      root, index: i,
+      get open() { return open; },
+      setTarget(v) { target = v; },
+      setOpen(v) { open = target = v; d.open(v); },
+      setLocked(v) { lock.visible = v; },
+      update(dt) { if (open !== target) { open += Math.sign(target - open) * Math.min(Math.abs(target - open), dt * 0.9); d.open(open); } },
+    };
+  });
+  const base = lights.map((l) => l.intensity);
+  // k = 0 : éclairage éteint (vu de dehors), 1 : éclairage normal du hall
+  const setLight = (k) => lights.forEach((l, n) => { l.intensity = base[n] * k; });
+  return { group: g, doors, setLight };
+}

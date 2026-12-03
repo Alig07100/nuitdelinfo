@@ -1,12 +1,12 @@
-// Progression du visiteur : index du dernier chapitre débloqué (0 à 4) et fin du parcours.
+// Progression du visiteur : dernière salle ouverte (0 à 4), clé en poche pour la suivante, fin du parcours.
 const KEY = 'portails-progress-v1';
 
 export function loadProgress() {
   try {
     const p = JSON.parse(localStorage.getItem(KEY));
-    if (p && Number.isInteger(p.reached)) return { reached: Math.min(4, Math.max(0, p.reached)), finished: !!p.finished };
+    if (p && Number.isInteger(p.reached)) return { reached: Math.min(4, Math.max(0, p.reached)), finished: !!p.finished, keys: p.keys > 0 ? 1 : 0 };
   } catch { /* stockage indisponible */ }
-  return { reached: 0, finished: false };
+  return { reached: 0, finished: false, keys: 0 };
 }
 
 export function saveProgress(p) {

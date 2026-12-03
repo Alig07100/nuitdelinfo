@@ -14,8 +14,9 @@
     <canvas id="scene" aria-hidden="true"></canvas>
 
     <header id="hud">
-      <button id="brand" type="button" title="Revenir au début">Musée des réussites</button>
-      <nav id="progress" aria-label="Progression"></nav>
+      <button id="brand" type="button" title="Revenir devant le musée">Musée des réussites</button>
+      <span id="keys" class="keys" role="status" hidden></span>
+      <nav id="progress" aria-label="Salles du musée"></nav>
     </header>
 
     <main id="scroll"></main>
@@ -30,7 +31,7 @@
         </div>
         <div class="game-actions">
           <button type="button" id="game-skip" class="skip">Passer le mini-jeu (temporaire)</button>
-          <button type="button" id="game-close">Relire le chapitre</button>
+          <button type="button" id="game-close">Revenir à la salle</button>
         </div>
       </div>
       <div id="game-root"></div>

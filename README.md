@@ -2,7 +2,9 @@
 
 Réponse au sujet 2026 « le musée des réussites de l'Humanité (2006-2046) ». Site web immersif en 3D : le visiteur arrive dans une prairie devant deux grandes portes. En faisant défiler la page, il s'approche, les portes s'ouvrent et il entre dans la première salle.
 
-Après chaque portail, on entre dans une vraie salle de musée (parquet, tableaux, cordons, spots). L'invention y est posée au centre, sur un piédestal : au scroll, l'objet 3D tourne et son histoire se dévoile. Un mini-jeu clôt chaque salle ; le réussir ouvre le portail suivant, de plus en plus futuriste (grandes portes → portes coulissantes → arche de lumière → anneau orbital → vortex de 2046).
+On entre dans le bâtiment du musée par ses grandes portes et l'on arrive dans un grand hall circulaire. Cinq portes de salles, de plus en plus futuristes (portes en bois → portes coulissantes → arche de lumière → anneau → iris de 2046), y sont alignées : on passe de l'une à l'autre avec les flèches (clavier ou boutons) ou en cliquant dessus. Au départ, seule la salle I (le téléphone tactile) est ouverte.
+
+Dans chaque salle (parquet, tableaux, cordons, spots), l'invention est posée au centre, sur un piédestal : au scroll, l'objet 3D tourne et son histoire se dévoile. Un mini-jeu clôt la salle ; le réussir donne la **clé** de la salle suivante (affichée en haut de l'écran), qu'on utilise sur sa porte dans le hall. Un bouton « Passer le mini-jeu » (temporaire) permet de tester tout le parcours.
 
 ## Lancer
 
@@ -112,7 +114,8 @@ Puis l'enregistrer dans `src/games/index.js` et le référencer par `game` dans 
 
 ## Structure
 
-- `src/main.js` : rendu, étapes (portail, chapitre, fin), transitions, mini-jeux
+- `src/main.js` : rendu, étapes (extérieur, grand hall, salle), clés, transitions, mini-jeux
+- `src/world/hall.js` : le grand hall et ses 5 portes de salles
 - `src/world/portals.js` : les 5 portails procéduraux
 - `src/world/objects.js` : les 5 objets 3D des chapitres
 - `src/world/environment.js` : brume, particules, sol de chaque époque
