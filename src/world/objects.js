@@ -340,6 +340,59 @@ function neuralink() {
   };
 }
 
+/* 2039 : le traducteur universel des animaux (appareil de poche, onde du cri, sens proposés) */
+function traducteur() {
+  const g = new THREE.Group();
+  const shell = new THREE.Mesh(new RoundedBoxGeometry(1.05, 1.7, 0.22, 6, 0.12), new THREE.MeshPhysicalMaterial({ color: 0xf4f1ec, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 }));
+  shell.castShadow = true; g.add(shell);
+  const screenTex = canvasTex(512, 640, () => {});
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 1.08), new THREE.MeshBasicMaterial({ map: screenTex }));
+  scr.position.set(0, 0.2, 0.112); g.add(scr);
+  const grille = new THREE.Mesh(new THREE.CircleGeometry(0.17, 40), new THREE.MeshStandardMaterial({
+    color: 0x2a2f38, roughness: 0.8, map: canvasTex(128, 128, (x) => { x.fillStyle = '#2a2f38'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#0d0f13'; for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) { x.beginPath(); x.arc(10 + i * 13.5, 10 + j * 13.5, 3.5, 0, 7); x.fill(); } }),
+  }));
+  grille.position.set(0, -0.6, 0.112); g.add(grille);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.015, 8, 48), new THREE.MeshBasicMaterial({ color: 0xff4fd8 }));
+  ring.position.copy(grille.position); g.add(ring);
+  // hologrammes d'animaux au-dessus de l'appareil
+  const holo = new THREE.Group(); holo.position.y = 1.35; g.add(holo);
+  const animals = ['🐋', '🐘', '🦜', '🐺', '🐬'];
+  const sprites = animals.map((a, k) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 128, (x) => { x.font = '96px serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(a, 64, 70); }), transparent: true, opacity: 0.9, depthWrite: false }));
+    sp.scale.setScalar(0.42); holo.add(sp); return { sp, a: (k / animals.length) * Math.PI * 2 };
+  });
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.9, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0xff4fd8, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false }));
+  cone.rotation.x = Math.PI; cone.position.y = 1.15; g.add(cone);
+  const glow = new THREE.PointLight(0xff4fd8, 1.5, 3); glow.position.set(0, 1.3, 0.3); g.add(glow);
+  g.position.y = -0.2;
+  const w = new THREE.Group(); w.add(g);
+  const cx = screenTex.image.getContext('2d');
+  let lastDraw = -1;
+  const meanings = [['« J’ai faim »', 62], ['« Danger ! »', 27], ['« Viens jouer »', 11]];
+  return {
+    group: w,
+    update: (t) => {
+      sprites.forEach(({ sp, a }) => { const an = a + t * 0.6; sp.position.set(Math.cos(an) * 0.55, Math.sin(t * 1.5 + a) * 0.08, Math.sin(an) * 0.55); });
+      ring.scale.setScalar(1 + Math.sin(t * 6) * 0.06);
+      if (t - lastDraw < 0.08) return; lastDraw = t;
+      const W = 512, H = 640;
+      cx.fillStyle = '#0b0f1a'; cx.fillRect(0, 0, W, H);
+      cx.fillStyle = '#ff9ae8'; cx.font = '600 30px Inter, sans-serif'; cx.fillText('TRADUCTEUR · 2039', 28, 52);
+      cx.strokeStyle = '#ff4fd8'; cx.lineWidth = 4; cx.beginPath();
+      for (let x = 0; x <= W; x += 6) { const y = 200 + Math.sin(x * 0.05 + t * 6) * 50 * Math.sin(x * 0.012 + t) * Math.sin(t * 2 + x * 0.003); x ? cx.lineTo(x, y) : cx.moveTo(x, y); }
+      cx.stroke();
+      cx.fillStyle = '#c9d3e3'; cx.font = '26px Inter, sans-serif'; cx.fillText('Cri analysé :', 28, 330);
+      meanings.forEach(([m, pct], k) => {
+        const y = 380 + k * 80, p = pct + Math.sin(t * 2 + k) * 3;
+        cx.fillStyle = '#1d2536'; cx.fillRect(28, y, W - 56, 56);
+        cx.fillStyle = k ? '#5c3d7a' : '#b048a0'; cx.fillRect(28, y, (W - 56) * p / 100, 56);
+        cx.fillStyle = '#fff'; cx.font = '600 26px Inter, sans-serif'; cx.fillText(`${m}  ${Math.round(p)} %`, 44, y + 37);
+      });
+      screenTex.needsUpdate = true;
+    },
+  };
+}
+
 /* Vitrine en attente : un hologramme « ? » en attendant l'invention */
 function mystere() {
   const g = new THREE.Group();
@@ -355,7 +408,7 @@ function mystere() {
   return { group: g, update: (t) => { q.rotation.y = -t * 1.2; cube.material.opacity = 0.2 + Math.sin(t * 2) * 0.06; g.position.y = Math.sin(t * 1.3) * 0.08; } };
 }
 
-const builders = { imp, ibmpc, nextcube, iphone, aichip, neuralink, mystere };
+const builders = { imp, ibmpc, nextcube, iphone, aichip, neuralink, traducteur, mystere };
 
 export function createObject(kind) {
   return (builders[kind] || imp)();

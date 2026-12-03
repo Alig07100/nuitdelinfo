@@ -8,6 +8,7 @@ export const games = {
   casino: () => import('./casino/index.js'),
   'casse-briques': () => import('./casse-briques/index.js'),
   pingu: () => import('./pingu/index.js'),
+  traducteur: () => import('./traducteur/index.js'),
   'cyber-escape': () => import('./cyber-escape/index.js'),
   mcp: () => import('./mcp/index.js'),
 };
