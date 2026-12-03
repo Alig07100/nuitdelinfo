@@ -50,6 +50,8 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 120);
@@ -157,15 +159,17 @@ function showPortal(i) {
     <section class="screen top">${intro}<p class="hint">Faites défiler pour avancer ↓</p></section>
     <section class="spacer"></section>`;
   camera.fov = 55; camera.updateProjectionMatrix();
-  camera.position.set(0, 1.7, 13);
-  camTarget.set(0, 1.7, 13);
+  // le musée (portail I) est un grand bâtiment : on part de plus loin pour le voir en entier
+  const startZ = i === 0 ? 26 : 13, startY = i === 0 ? 2.4 : 1.7;
+  camera.position.set(0, startY, startZ);
+  camTarget.set(0, startY, startZ);
   swapStage({
     mode: 'portal', index: i, group,
     update(p, t) {
       const e = p * p * (3 - 2 * p);
-      camTarget.set(mouse.x * 0.4 * (1 - e), 1.7 + mouse.y * 0.2 * (1 - e) + e * 0.4, 13 - e * 14.5);
+      camTarget.set(mouse.x * 0.4 * (1 - e), startY + mouse.y * 0.2 * (1 - e) + e * (2.1 - startY), startZ - e * (startZ + 1.5));
       camera.position.lerp(camTarget, 0.08);
-      camera.lookAt(0, 3.1 - e * 0.9, camera.position.z - 8);
+      camera.lookAt(0, (i === 0 ? 4.6 - e * 1.8 : 3.1 - e * 0.9), camera.position.z - 8);
       portal.update(t, e); env.update(t);
       const z = camera.position.z;
       if (!busy) flash.style.opacity = String(Math.min(1, Math.max(0, (3.2 - z) / 3)));

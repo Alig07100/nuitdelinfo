@@ -29,7 +29,7 @@ function skyDome(top, horizon) {
 }
 
 // Herbe : brins instanciés qui ondulent au vent
-function grass(count = 9000) {
+function grass(count = 12000) {
   const blade = new THREE.PlaneGeometry(0.06, 0.45, 1, 3);
   blade.translate(0, 0.225, 0);
   const pos = blade.attributes.position;
@@ -46,10 +46,11 @@ function grass(count = 9000) {
   const mesh = new THREE.InstancedMesh(blade, mat, count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
   for (let i = 0; i < count; i++) {
-    const r = 2.2 + Math.pow(Math.random(), 0.7) * 22;
-    const a = Math.random() * Math.PI * 2;
-    p.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-    if (Math.abs(p.x) < 1.6 && p.z > -1 && p.z < 14) p.x += Math.sign(p.x || 1) * 1.6; // chemin dégagé vers les portes
+    do {
+      const r = 2.2 + Math.pow(Math.random(), 0.7) * 26;
+      const a = Math.random() * Math.PI * 2;
+      p.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    } while ((Math.abs(p.x) < 12 && p.z < 6.4 && p.z > -11) || (Math.abs(p.x) < 1.8 && p.z > 0)); // ni sous le musée ni sur le chemin
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI);
     const h = 0.6 + Math.random() * 0.9;
     s.set(1, h, 1);
@@ -67,6 +68,7 @@ function tree(x, z, scale = 1) {
   [[0, 2.1, 0, 1.0], [0.5, 1.8, 0.2, 0.7], [-0.45, 1.9, -0.2, 0.75], [0, 2.7, 0, 0.7]].forEach(([a, b, c, r]) => {
     const f = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leaf); f.position.set(a, b, c); g.add(f);
   });
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   g.position.set(x, 0, z); g.scale.setScalar(scale);
   return g;
 }
@@ -84,17 +86,21 @@ export function createEnvironment(i, { floor = true } = {}) {
     if (groundMat.map) { groundMat.map.wrapS = groundMat.map.wrapT = THREE.RepeatWrapping; groundMat.map.repeat.set(40, 40); }
     const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 64), groundMat);
     ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
     group.add(ground);
 
     if (e.kind === 'prairie') {
-      const sun = new THREE.DirectionalLight(0xffe2b0, 2.2); sun.position.set(-8, 10, 6); group.add(sun);
+      const sun = new THREE.DirectionalLight(0xffe2b0, 2.6); sun.position.set(-12, 16, 10);
+      sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+      Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 60 });
+      group.add(sun); group.add(sun.target);
       group.add(new THREE.HemisphereLight(0xbfd8ff, 0x4f6a2a, 0.9));
       const gr = grass(); group.add(gr.mesh);
       updaters.push((t) => { gr.uniforms.uTime.value = t; });
       // chemin de terre
-      const path = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 16), new THREE.MeshStandardMaterial({ color: 0x8a7458, roughness: 1 }));
-      path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, 7); group.add(path);
-      [[-7, -4, 1.3], [-10, 2, 1.6], [8, -3, 1.4], [11, 3, 1.8], [-5, -10, 1.2], [6, -11, 1.5], [-14, -6, 2], [15, -8, 2.1], [-3.8, 5, 0.9], [4.5, 6, 1]].forEach(([x, z, s]) => group.add(tree(x, z, s)));
+      const path = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 14), new THREE.MeshStandardMaterial({ color: 0xb3a58a, roughness: 1 }));
+      path.receiveShadow = true; path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, 12); group.add(path);
+      [[-14, -2, 1.8], [-16, 4, 2.1], [14.5, -3, 1.9], [17, 3, 2.2], [-19, -9, 2.4], [19, -10, 2.3], [-9, 10, 1.4], [10, 11, 1.5], [-22, 9, 2.6], [23, 8, 2.5]].forEach(([x, z, s]) => group.add(tree(x, z, s)));
       // fleurs
       const flowerCols = [0xffffff, 0xffd84a, 0xff7aa8, 0xb68cff];
       for (let k = 0; k < 140; k++) {
