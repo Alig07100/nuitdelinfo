@@ -45,7 +45,7 @@ npm run preview    # pour vérifier le build en local
 | Salle | Année | Invention | Objet 3D | Portail | Défi | Mini-jeu |
 |---|---|---|---|---|---|---|
 | 1 | 2007 | Le téléphone tactile | Smartphone sur piédestal | Deux grandes portes, prairie | — | Jeu dans l'écran du téléphone : glisser pour déverrouiller, toucher les applis allumées, éviter les virus |
-| 2 | 2022 | L'IA pour tous | Puce d'IA et réseau de neurones | Portes coulissantes, place urbaine | CGI | Machine à sous détournée : arrêter les rouleaux sur I · A · ✨ |
+| 2 | 2022 | L'IA pour tous | Puce d'IA et réseau de neurones | Portes coulissantes | CGI | Casino des hallucinations : repérer les réponses fausses de l'IA pour remplir le pot, puis encaisser ou jouer quitte ou double ; jackpot à 120 jetons |
 | 3 | 2024 | L'implant cérébral Neuralink | Implant N1 et ses 64 fils dans le cortex | Arche de lumière | — | Fausse mise à jour, code chiffré, permissions de l'application |
 | 4 | 2039 | Le traducteur universel des animaux | Traducteur de poche et hologrammes d'animaux | Anneau orbital | KPS | Pingu sur les éléments HTML ; le traducteur propose deux sens pour chaque cri, on observe l'animal et sa réaction change la page |
 | 5 | 2046 | Salle en préparation | Vitrine « ? » | Vortex de 2046 | Capgemini | Casse-briques : les briques sont des morceaux de page web (en attendant l'invention n°5) |

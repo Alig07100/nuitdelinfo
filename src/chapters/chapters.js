@@ -29,7 +29,7 @@ export const chapters = [
     portal: 'coulissantes',
     portalName: 'Les portes coulissantes',
     game: 'casino',
-    challenge: 'CGI · Casino détourné',
+    challenge: 'CGI · Le casino des hallucinations',
     color: 0x7fd6ff,
     steps: [
       { year: '30 novembre 2022', title: 'ChatGPT', text: "Une IA conversationnelle est ouverte au grand public. Un million de personnes l'essaient en cinq jours." },
