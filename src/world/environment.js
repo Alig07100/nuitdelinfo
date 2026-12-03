@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { texture } from './assets.js';
 
 // Ambiance de chaque salle, de la plus ancienne à la plus futuriste.
 // sky : [haut, horizon] du ciel en dégradé ; null = fond uni.
 export const eras = [
-  { bg: 0x9db7c9, fog: 0xc9b9a0, density: 0.028, particle: 0xfff3c4, ground: 0x4f7a33, bloom: 0.25, sky: [0x5f86b8, 0xf2c48f], kind: 'prairie', exposure: 1.0 },
+  { bg: 0x9db7c9, fog: 0xc7c0b0, density: 0.014, particle: 0xfff3c4, ground: 0x4f7a33, bloom: 0.15, sky: [0x5f86b8, 0xf2c48f], kind: 'prairie', exposure: 0.8 },
   { bg: 0x1a2232, fog: 0x2c3446, density: 0.035, particle: 0xcfe6ff, ground: 0x6d6c69, bloom: 0.45, sky: [0x0e1626, 0x5a4a6a], kind: 'place', exposure: 1.05 },
   { bg: 0x0a1418, fog: 0x0f2026, density: 0.04, particle: 0x9ff9ff, ground: 0xdfe6ec, bloom: 0.7, sky: [0x040a0e, 0x103038], kind: 'tech', exposure: 1.0 },
   { bg: 0x07040f, fog: 0x1a0a2a, density: 0.045, particle: 0xff7ae6, ground: 0x0a0612, bloom: 1.0, sky: null, kind: 'neon', exposure: 1.0 },
@@ -28,36 +29,75 @@ function skyDome(top, horizon) {
   }));
 }
 
-// Herbe : brins instanciés qui ondulent au vent
-function grass(count = 12000) {
-  const blade = new THREE.PlaneGeometry(0.06, 0.45, 1, 3);
-  blade.translate(0, 0.225, 0);
+// Herbe : brins fins instanciés, plus sombres à la base, qui ondulent au vent
+function grass(count = 42000) {
+  const blade = new THREE.PlaneGeometry(0.035, 0.5, 1, 4);
+  blade.translate(0, 0.25, 0);
   const pos = blade.attributes.position;
-  for (let i = 0; i < pos.count; i++) { const y = pos.getY(i); pos.setX(i, pos.getX(i) * (1 - y / 0.5)); }
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    pos.setX(i, pos.getX(i) * (1 - Math.pow(y / 0.5, 1.5)));
+    pos.setZ(i, Math.pow(y / 0.5, 2) * 0.08); // brin légèrement courbé
+  }
+  blade.computeVertexNormals();
   const uniforms = { uTime: { value: 0 } };
-  const mat = new THREE.MeshStandardMaterial({ color: 0x6f9e3c, roughness: 0.9, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uniforms.uTime;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.vertexShader = 'uniform float uTime;\nvarying float vH;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vH = uv.y;
       vec4 ip = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-      float sway = sin(uTime * 1.6 + ip.x * 0.6 + ip.z * 0.4) * 0.12 + sin(uTime * 3.1 + ip.z) * 0.03;
-      transformed.x += sway * transformed.y * 2.0;`);
+      float sway = sin(uTime * 1.3 + ip.x * 0.35 + ip.z * 0.25) * 0.10 + sin(uTime * 2.7 + ip.z * 1.3) * 0.03;
+      transformed.x += sway * uv.y * uv.y * 0.9;`);
+    sh.fragmentShader = 'varying float vH;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      diffuseColor.rgb *= mix(0.35, 1.15, vH);`);
   };
   const mesh = new THREE.InstancedMesh(blade, mat, count);
+  mesh.receiveShadow = true;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
+  const up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion();
   for (let i = 0; i < count; i++) {
     do {
-      const r = 2.2 + Math.pow(Math.random(), 0.7) * 26;
+      const r = 2.2 + Math.pow(Math.random(), 0.8) * 30;
       const a = Math.random() * Math.PI * 2;
       p.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-    } while ((Math.abs(p.x) < 12 && p.z < 6.4 && p.z > -11) || (Math.abs(p.x) < 1.8 && p.z > 0)); // ni sous le musée ni sur le chemin
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI);
-    const h = 0.6 + Math.random() * 0.9;
-    s.set(1, h, 1);
+    } while ((Math.abs(p.x) < 12 && p.z < 6.4 && p.z > -11) || (Math.abs(p.x) < 1.9 && p.z > 0)); // ni sous le musée ni sur le chemin
+    q.setFromAxisAngle(up, Math.random() * Math.PI * 2);
+    tilt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (Math.random() - 0.5) * 0.5);
+    q.multiply(tilt);
+    const h = 0.5 + Math.random() * 0.9;
+    s.set(0.8 + Math.random() * 0.6, h, 1);
     m.compose(p, q, s); mesh.setMatrixAt(i, m);
-    mesh.setColorAt(i, col.setHSL(0.24 + Math.random() * 0.06, 0.45 + Math.random() * 0.2, 0.28 + Math.random() * 0.16));
+    const dry = Math.random() < 0.12;
+    mesh.setColorAt(i, dry ? col.setHSL(0.13, 0.35, 0.45 + Math.random() * 0.1) : col.setHSL(0.22 + Math.random() * 0.06, 0.4 + Math.random() * 0.2, 0.3 + Math.random() * 0.12));
   }
   return { mesh, uniforms };
+}
+
+// Arbres réalistes générés avec EZ-Tree (chargé à la demande)
+function addRealTrees(group, updaters) {
+  const spots = [[-15, -3, 9], [-18, 5, 11], [15.5, -4, 10], [18, 4, 12], [-21, -12, 13], [21, -13, 12], [-10, 12, 7], [11, 13, 8], [-25, 10, 12], [26, 9, 13], [-6, -16, 11], [7, -17, 12]];
+  import('@dgreenheck/ez-tree').then(({ Tree }) => {
+    const variants = ['Oak Medium', 'Ash Medium', 'Oak Large'].map((preset, k) => {
+      const t = new Tree();
+      t.loadPreset(preset);
+      t.options.seed = 1000 + k * 77;
+      t.generate();
+      t.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      const box = new THREE.Box3().setFromObject(t);
+      t.userData.h = box.max.y - box.min.y;
+      return t;
+    });
+    spots.forEach(([x, z, h], k) => {
+      const base = variants[k % variants.length];
+      const t = k < variants.length ? base : base.clone();
+      t.scale.setScalar(h / base.userData.h);
+      t.position.set(x, 0, z);
+      t.rotation.y = k * 1.7;
+      group.add(t);
+    });
+    updaters.push((time) => variants.forEach((v) => v.update?.(time)));
+  }).catch((e) => console.warn('Arbres indisponibles', e));
 }
 
 function tree(x, z, scale = 1) {
@@ -79,28 +119,28 @@ export function createEnvironment(i, { floor = true } = {}) {
   const updaters = [];
 
   if (floor) {
-    if (e.sky) group.add(skyDome(e.sky[0], e.sky[1]));
-    const groundMat = e.kind === 'prairie' ? new THREE.MeshStandardMaterial({ color: e.ground, roughness: 1 })
+    if (e.sky && e.kind !== 'prairie') group.add(skyDome(e.sky[0], e.sky[1]));
+    const groundMat = e.kind === 'prairie' ? new THREE.MeshStandardMaterial({ map: texture('grass.jpg', { repeat: [28, 28] }), color: 0x9aa878, roughness: 1 })
       : e.kind === 'place' ? new THREE.MeshStandardMaterial({ color: e.ground, roughness: 0.7, map: tileTexture() })
       : new THREE.MeshStandardMaterial({ color: e.ground, roughness: e.kind === 'tech' ? 0.2 : 0.55, metalness: e.kind === 'tech' ? 0.1 : 0.4 });
-    if (groundMat.map) { groundMat.map.wrapS = groundMat.map.wrapT = THREE.RepeatWrapping; groundMat.map.repeat.set(40, 40); }
+    if (groundMat.map && e.kind !== 'prairie') { groundMat.map.wrapS = groundMat.map.wrapT = THREE.RepeatWrapping; groundMat.map.repeat.set(40, 40); }
     const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 64), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     group.add(ground);
 
     if (e.kind === 'prairie') {
-      const sun = new THREE.DirectionalLight(0xffe2b0, 2.6); sun.position.set(-12, 16, 10);
+      const sun = new THREE.DirectionalLight(0xffe2b0, 1.7); sun.position.set(-12, 16, 10);
       sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
       Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 60 });
       group.add(sun); group.add(sun.target);
-      group.add(new THREE.HemisphereLight(0xbfd8ff, 0x4f6a2a, 0.9));
+      group.add(new THREE.HemisphereLight(0xbfd8ff, 0x4f6a2a, 0.25));
       const gr = grass(); group.add(gr.mesh);
       updaters.push((t) => { gr.uniforms.uTime.value = t; });
       // chemin de terre
       const path = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 14), new THREE.MeshStandardMaterial({ color: 0xb3a58a, roughness: 1 }));
       path.receiveShadow = true; path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, 12); group.add(path);
-      [[-14, -2, 1.8], [-16, 4, 2.1], [14.5, -3, 1.9], [17, 3, 2.2], [-19, -9, 2.4], [19, -10, 2.3], [-9, 10, 1.4], [10, 11, 1.5], [-22, 9, 2.6], [23, 8, 2.5]].forEach(([x, z, s]) => group.add(tree(x, z, s)));
+      addRealTrees(group, updaters);
       // fleurs
       const flowerCols = [0xffffff, 0xffd84a, 0xff7aa8, 0xb68cff];
       for (let k = 0; k < 140; k++) {

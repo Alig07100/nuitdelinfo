@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { texture } from './assets.js';
 
 // Salle de musée où l'on arrive après chaque portail : parquet, murs, tableaux,
 // cordons autour du piédestal, rails d'éclairage. Le style évolue avec les salles.
@@ -49,7 +50,13 @@ export function createMuseumRoom(index, chapter, roman) {
       }
     }
   }, [6, 6]);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.35, metalness: 0.1 }));
+  // sols réalistes : parquet ancien pour les premières salles, dallage poli ensuite
+  const floorMat = index < 2
+    ? new THREE.MeshStandardMaterial({ map: texture('hardwood2_diffuse.jpg', { repeat: [4, 4] }), roughnessMap: texture('hardwood2_roughness.jpg', { repeat: [4, 4], srgb: false }), bumpMap: texture('hardwood2_bump.jpg', { repeat: [4, 4], srgb: false }), bumpScale: 0.6, color: index === 0 ? 0xffffff : 0xd8d2c8 })
+    : new THREE.MeshStandardMaterial({ map: texture('FloorsCheckerboard_S_Diffuse.jpg', { repeat: [5, 5] }), normalMap: texture('FloorsCheckerboard_S_Normal.jpg', { repeat: [5, 5], srgb: false }), roughness: 0.18, metalness: 0.05, color: index >= 3 ? 0x5a5866 : 0xffffff });
+  void floorTex;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
+  floor.receiveShadow = true;
   floor.rotation.x = -Math.PI / 2; floor.position.set(0, FLOOR, backZ + D / 2); g.add(floor);
 
   const wallMat = new THREE.MeshStandardMaterial({ color: s.wall, roughness: 0.9 });

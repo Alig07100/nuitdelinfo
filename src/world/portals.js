@@ -232,15 +232,17 @@ function museumBuilding(W, H) {
   void bannerTex; void doorCornice;
 
   // haies, urnes et lampadaires
-  const hedge = new THREE.MeshStandardMaterial({ color: 0x35582a, roughness: 1, flatShading: true });
+  const leafTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#2f4f22'; x.fillRect(0, 0, 256, 256); for (let k = 0; k < 2200; k++) { x.fillStyle = `hsl(${95 + Math.random() * 25},${35 + Math.random() * 25}%,${16 + Math.random() * 22}%)`; x.beginPath(); x.ellipse(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 3, 1 + Math.random() * 2, Math.random() * 3, 0, Math.PI * 2); x.fill(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); return t; })();
+  const hedge = new THREE.MeshStandardMaterial({ map: leafTex, bumpMap: leafTex, bumpScale: 2, roughness: 0.95 });
+  const bushGeo = (() => { const geo = new THREE.IcosahedronGeometry(0.75, 4); const pa = geo.attributes.position; const v = new THREE.Vector3(); for (let k = 0; k < pa.count; k++) { v.fromBufferAttribute(pa, k); const n = 1 + Math.sin(v.x * 9) * 0.04 + Math.sin(v.y * 11 + v.z * 7) * 0.05 + (Math.random() - 0.5) * 0.05; v.multiplyScalar(n); pa.setXYZ(k, v.x, v.y, v.z); } geo.computeVertexNormals(); return geo; })();
   for (const s of [-1, 1]) {
     for (let k = 0; k < 5; k++) {
-      const h2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.75, 1), hedge);
+      const h2 = new THREE.Mesh(bushGeo, hedge);
       h2.scale.set(1.3, 0.75, 0.9); h2.position.set(s * (7.2 + k * 1.6), 0.45, front + 3.9); b.add(h2);
     }
     const urnProf = [new THREE.Vector2(0, 0), new THREE.Vector2(0.3, 0), new THREE.Vector2(0.2, 0.15), new THREE.Vector2(0.18, 0.4), new THREE.Vector2(0.42, 0.75), new THREE.Vector2(0.46, 0.95), new THREE.Vector2(0, 0.95)];
     const urn = new THREE.Mesh(new THREE.LatheGeometry(urnProf, 20), smooth); urn.position.set(s * 6.7, P, front + 3.1); b.add(urn);
-    const plant = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 1), hedge); plant.position.set(s * 6.7, P + 1.2, front + 3.1); b.add(plant);
+    const plant = new THREE.Mesh(bushGeo, hedge); plant.scale.setScalar(0.6); plant.position.set(s * 6.7, P + 1.2, front + 3.1); b.add(plant);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 3.2, 10), new THREE.MeshStandardMaterial({ color: 0x1d1f22, metalness: 0.8, roughness: 0.4 }));
     pole.position.set(s * 6.8, 1.6, front + 6.4); b.add(pole);
     const globe = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), new THREE.MeshBasicMaterial({ color: 0xfff0cf }));

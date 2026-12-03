@@ -8,6 +8,7 @@ import { createPortal } from './world/portals.js';
 import { createObject } from './world/objects.js';
 import { createEnvironment, eras } from './world/environment.js';
 import { createMuseumRoom } from './world/museum.js';
+import { loadSky } from './world/assets.js';
 import { games } from './games/index.js';
 import { loadProgress, saveProgress } from './progress.js';
 import { startBridge, pushProgress } from './bridge.js';
@@ -58,9 +59,11 @@ const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerH
 camera.position.set(0, 1.7, 13);
 scene.add(new THREE.HemisphereLight(0x9fb3c8, 0x1a140f, 0.7));
 
-const composer = new EffectComposer(renderer);
+// rendu multi-échantillonné (anti-crénelage) même avec le post-traitement
+const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.6, 0.82);
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.5, 0.92);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -78,14 +81,19 @@ function disposeTree(obj) {
   obj.traverse((o) => {
     o.geometry?.dispose();
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    mats.forEach((m) => { m.map?.dispose(); m.dispose(); });
+    mats.forEach((m) => { if (m.map && !m.map.userData.shared) m.map.dispose(); m.dispose(); });
   });
 }
+
+let sky = null;
+loadSky(renderer).then((s) => { sky = s; if (s) { scene.environment = s.environment; scene.environmentIntensity = 0.45; if (stage?.mode === 'portal' && stage.index === 0) setEra(0); } });
 
 function setEra(i) {
   document.body.dataset.era = String(i);
   const e = eras[Math.min(i, eras.length - 1)];
   scene.background = new THREE.Color(e.bg);
+  scene.backgroundIntensity = 1;
+  if (i === 0 && sky) { scene.background = sky.background; scene.backgroundIntensity = 0.9; }
   scene.fog = new THREE.FogExp2(e.fog, e.density);
   bloom.strength = e.bloom;
   renderer.toneMappingExposure = e.exposure ?? 1.1;
