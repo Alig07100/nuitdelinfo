@@ -76,8 +76,10 @@ export function createMuseumRoom(index, chapter, roman) {
     transparent: true,
     map: tex(1024, 128, (x, w, h) => {
       x.fillStyle = index >= 3 ? '#f2e9ff' : '#3a2e22'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.font = `${index < 1 ? '600 56px Cinzel, serif' : '500 52px Inter, sans-serif'}`;
-      x.fillText(`SALLE ${roman} · ${chapter.event.toUpperCase()}`.slice(0, 40), w / 2, h / 2);
+      const label = `SALLE ${roman} · ${chapter.event.toUpperCase()}`;
+      let size = 56;
+      do { x.font = `${index < 1 ? '600' : '500'} ${size}px ${index < 1 ? 'Cinzel, serif' : 'Inter, sans-serif'}`; size -= 2; } while (x.measureText(label).width > w - 40 && size > 20);
+      x.fillText(label, w / 2, h / 2);
     }),
   }));
   title.position.set(0, FLOOR + 4.6, backZ + 0.02); g.add(title);
