@@ -7,6 +7,7 @@ import { chapters } from './chapters/chapters.js';
 import { createPortal } from './world/portals.js';
 import { createObject } from './world/objects.js';
 import { createEnvironment, eras } from './world/environment.js';
+import { createMuseumRoom } from './world/museum.js';
 import { games } from './games/index.js';
 import { loadProgress, saveProgress } from './progress.js';
 import { startBridge, pushProgress } from './bridge.js';
@@ -155,6 +156,7 @@ function showPortal(i) {
   scrollEl.innerHTML = `
     <section class="screen top">${intro}<p class="hint">Faites défiler pour avancer ↓</p></section>
     <section class="spacer"></section>`;
+  camera.fov = 55; camera.updateProjectionMatrix();
   camera.position.set(0, 1.7, 13);
   camTarget.set(0, 1.7, 13);
   swapStage({
@@ -177,48 +179,31 @@ function showChapter(i) {
   const c = chapters[i];
   setEra(i);
   const group = new THREE.Group();
-  // salle de musée : fond sombre quelle que soit l'époque
-  scene.background = new THREE.Color(0x0b0c10);
-  scene.fog = new THREE.FogExp2(0x0b0c10, 0.035);
+  // salle de musée
+  scene.background = new THREE.Color(0x111111);
+  scene.fog = null;
   renderer.toneMappingExposure = 1.0;
-  bloom.strength = Math.min(bloom.strength, 0.6);
+  bloom.strength = i >= 3 ? 0.4 : 0.08;
+  const room = createMuseumRoom(i, c, ROMAN[i]);
+  group.add(room.group);
   const obj = createObject(c.object);
   const holder = new THREE.Group();
   const spin = new THREE.Group();
   spin.add(obj.group);
-  obj.group.scale.setScalar(0.85);
+  obj.group.scale.setScalar(1);
   const box = new THREE.Box3().setFromObject(obj.group);
   const PEDESTAL_TOP = -0.55;
   spin.position.y = PEDESTAL_TOP - box.min.y + 0.05;
   holder.add(spin);
   holder.add(createPedestal(c, ROMAN[i], PEDESTAL_TOP));
   group.add(holder);
-  // sol du musée et faisceau de projecteur
-  const floorMesh = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.35, metalness: 0.4 }));
-  floorMesh.rotation.x = -Math.PI / 2; floorMesh.position.y = -1.95; group.add(floorMesh);
-  const spot = new THREE.SpotLight(0xfff4e0, 32, 14, 0.42, 0.55, 1.2);
-  spot.position.set(0, 5.5, 1); holder.add(spot); spot.target = spin; holder.add(spot.target);
-  const env = createEnvironment(i, { floor: false });
-  group.add(env.group);
-  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(3, 5, 6); group.add(key);
-  const rim = new THREE.PointLight(c.color, 30, 15); rim.position.set(-3, 2, -3); group.add(rim);
-  const fill = new THREE.PointLight(c.color, 8, 10); fill.position.set(2, -1, 3); group.add(fill);
-  // halo derrière l'objet
-  const haloTex = (() => {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 256;
-    const x = cv.getContext('2d');
-    const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128);
-    gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
-    return new THREE.CanvasTexture(cv);
-  })();
-  const halo = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), new THREE.MeshBasicMaterial({ map: haloTex, color: c.color, transparent: true, opacity: 0.35, depthWrite: false }));
-  halo.position.set(0, 0.3, -2.5); holder.add(halo);
-  const beam = new THREE.Mesh(new THREE.ConeGeometry(1.5, 6.5, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff4e0, transparent: true, opacity: 0.03, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
-  beam.position.set(0, 1.7, 0.3); holder.add(beam);
+  const spot = new THREE.SpotLight(0xfff4e0, 40, 12, 0.38, 0.6, 1.2);
+  spot.position.set(0, 4.1, 1.2); holder.add(spot); spot.target = spin;
+  const key = new THREE.DirectionalLight(0xffffff, 0.8); key.position.set(3, 5, 6); group.add(key);
+  const rim = new THREE.PointLight(c.color, 10, 6); rim.position.set(-1.5, 1.5, -1.5); group.add(rim);
 
   scrollEl.innerHTML = `
-    <section class="screen">
+    <section class="screen top">
       <p class="kicker">Salle ${ROMAN[i]} · ${c.year}</p>
       <h2>${c.event}</h2>
       <p class="hint">Faites défiler pour découvrir l'histoire ↓</p>
@@ -235,24 +220,23 @@ function showChapter(i) {
     </article></section>`;
   document.getElementById('play').addEventListener('click', () => openGame(i));
   const cards = [...scrollEl.querySelectorAll('.card')];
-  camera.position.set(0, 0.3, 6.5);
-  camTarget.set(0, 0.3, 6.5);
+  camera.position.set(0, 0.4, 6.4);
+  camTarget.set(0, 0.4, 6.4);
   swapStage({
     mode: 'chapter', index: i, group,
     update(p, t) {
       const m = isMobile();
-      holder.position.set(m ? 0 : 1.8, m ? 0.75 : 0.05, 0);
-      holder.scale.setScalar((m ? 0.7 : 1) * (0.85 + 0.15 * Math.min(1, p * 8)));
+      // objet centré ; la caméra recule un peu sur téléphone pour tout cadrer
+      camera.fov = m ? 70 : 55; camera.updateProjectionMatrix();
       spin.rotation.y += ((-0.5 + p * Math.PI * 2.2) - spin.rotation.y) * 0.1;
-      spin.rotation.x = Math.sin(p * Math.PI) * 0.12;
-      obj.update(t); env.update(t);
-      camTarget.set(mouse.x * 0.3, 0.3 + mouse.y * 0.2, 6.5);
+      obj.update(t);
+      camTarget.set(mouse.x * 0.3, 0.4 + mouse.y * 0.12, 6.4 - Math.min(1, p * 1.5) * 0.6);
       camera.position.lerp(camTarget, 0.05);
-      camera.lookAt(0, 0.2, 0);
+      camera.lookAt(0, -0.55, 0);
       const vh = window.innerHeight;
       for (const card of cards) {
         const r = card.getBoundingClientRect();
-        const d = Math.abs(r.top + r.height / 2 - vh / 2) / (vh * 0.6);
+        const d = Math.abs(r.top + r.height / 2 - vh * 0.78) / (vh * 0.6);
         const o = Math.max(0, Math.min(1, 1.4 - d * 1.4));
         card.style.opacity = o.toFixed(3);
         card.style.transform = `translateY(${(1 - o) * 24}px)`;

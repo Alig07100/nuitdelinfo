@@ -74,16 +74,16 @@ button { font: inherit; cursor: pointer; }
 .hint { margin-top: 2rem; font-size: .8rem; color: var(--muted); letter-spacing: .2em; text-transform: uppercase; animation: bob 2.4s ease-in-out infinite; }
 @keyframes bob { 50% { transform: translateY(8px); opacity: .5; } }
 
-.step { height: 130vh; display: flex; align-items: center; padding: 0 6vw; }
+.step { height: 130vh; display: flex; align-items: flex-end; justify-content: center; padding: 0 16px 5vh; }
 .card {
-  max-width: 440px; padding: 26px 28px; border-radius: 14px;
+  max-width: 620px; padding: 26px 28px; border-radius: 14px;
   background: var(--card); border: 1px solid var(--line); backdrop-filter: blur(10px);
   transition: opacity .2s linear, transform .2s linear;
 }
 .card .year { font-family: var(--mono); color: var(--accent); font-size: .8rem; letter-spacing: .15em; }
 .card h3 { font-family: var(--display); font-weight: 600; font-size: 1.35rem; margin: .3rem 0 .6rem; line-height: 1.25; }
 .card p { color: #d7d1c4; }
-.end { min-height: 120vh; display: grid; place-content: center; padding: 0 20px; }
+.end { min-height: 120vh; display: grid; place-content: end center; padding: 0 20px 6vh; }
 .end .card { text-align: center; max-width: 520px; }
 .cta {
   margin-top: 1.2rem; padding: 14px 26px; border-radius: 999px; border: 1px solid var(--accent);

@@ -2,7 +2,7 @@
 
 Réponse au sujet 2026 « le musée des réussites de l'Humanité (2006-2046) ». Site web immersif en 3D : le visiteur arrive dans une prairie devant deux grandes portes. En faisant défiler la page, il s'approche, les portes s'ouvrent et il entre dans la première salle.
 
-Chaque salle présente une invention posée sur un piédestal de musée : au scroll, l'objet 3D tourne et son histoire se dévoile. Un mini-jeu clôt chaque salle ; le réussir ouvre le portail suivant, de plus en plus futuriste (grandes portes → portes coulissantes → arche de lumière → anneau orbital → vortex de 2046).
+Après chaque portail, on entre dans une vraie salle de musée (parquet, tableaux, cordons, spots). L'invention y est posée au centre, sur un piédestal : au scroll, l'objet 3D tourne et son histoire se dévoile. Un mini-jeu clôt chaque salle ; le réussir ouvre le portail suivant, de plus en plus futuriste (grandes portes → portes coulissantes → arche de lumière → anneau orbital → vortex de 2046).
 
 ## Lancer
 
@@ -42,11 +42,13 @@ npm run preview    # pour vérifier le build en local
 
 | Salle | Année | Invention | Objet 3D | Portail | Défi | Mini-jeu |
 |---|---|---|---|---|---|---|
-| 1 | 2007 | Le téléphone tactile | Smartphone sur piédestal | Deux grandes portes, prairie | AMAN | Cyber Escape : hameçonnage, chiffrement, permissions |
+| 1 | 2007 | Le téléphone tactile | Smartphone sur piédestal | Deux grandes portes, prairie | — | Jeu dans l'écran du téléphone : glisser pour déverrouiller, toucher les applis allumées, éviter les virus |
 | 2 | 2022 | L'IA pour tous | Puce d'IA et réseau de neurones | Portes coulissantes, place urbaine | CGI | Machine à sous détournée : arrêter les rouleaux sur I · A · ✨ |
-| 3 | à choisir | Salle en préparation | Vitrine « ? » | Arche de lumière | Capgemini | Casse-briques : les briques sont des morceaux de page web |
-| 4 | à choisir | Salle en préparation | Vitrine « ? » | Anneau orbital | KPS | Pingu grimpe une page dont les balises HTML sont les plateformes |
-| 5 | 2046 | Salle en préparation | Vitrine « ? » | Vortex de 2046 | Cyberg | Portail final via le serveur MCP |
+| 3 | à choisir | Salle en préparation | Vitrine « ? » | Arche de lumière | AMAN | Cyber Escape : hameçonnage, chiffrement, permissions |
+| 4 | à choisir | Salle en préparation | Vitrine « ? » | Anneau orbital | Capgemini | Casse-briques : les briques sont des morceaux de page web |
+| 5 | 2046 | Salle en préparation | Vitrine « ? » | Vortex de 2046 | KPS | Pingu grimpe une page dont les balises HTML sont les plateformes |
+
+Le mini-jeu MCP (défi Cyberg) reste disponible dans `src/games/mcp/` mais n'est plus branché sur une salle.
 
 Les inventions, textes et associations se modifient dans `src/chapters/chapters.js`. Les objets 3D disponibles sont dans `src/world/objects.js` (`iphone`, `aichip`, `mystere`, plus `imp`, `ibmpc`, `nextcube` d'une version précédente).
 

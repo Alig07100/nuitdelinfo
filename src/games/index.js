@@ -4,6 +4,7 @@
 // appelle onSuccess() une seule fois quand le joueur gagne, et renvoie une
 // fonction qui retire ses écouteurs et ses boucles.
 export const games = {
+  telephone: () => import('./telephone/index.js'),
   casino: () => import('./casino/index.js'),
   'casse-briques': () => import('./casse-briques/index.js'),
   pingu: () => import('./pingu/index.js'),
