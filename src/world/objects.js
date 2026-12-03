@@ -257,7 +257,22 @@ function aichip() {
   };
 }
 
-const builders = { imp, ibmpc, nextcube, iphone, aichip };
+/* Vitrine en attente : un hologramme « ? » en attendant l'invention */
+function mystere() {
+  const g = new THREE.Group();
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x9ff9ff, emissive: 0x2a8fa0, emissiveIntensity: 0.6, transparent: true, opacity: 0.25, roughness: 0.1 }));
+  g.add(cube);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: 0x9ff9ff }));
+  g.add(edges);
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({
+    transparent: true, side: THREE.DoubleSide, depthWrite: false,
+    map: canvasTex(256, 256, (x) => { x.fillStyle = '#ffffff'; x.font = '700 200px Inter, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('?', 128, 140); }),
+  }));
+  g.add(q);
+  return { group: g, update: (t) => { q.rotation.y = -t * 1.2; cube.material.opacity = 0.2 + Math.sin(t * 2) * 0.06; g.position.y = Math.sin(t * 1.3) * 0.08; } };
+}
+
+const builders = { imp, ibmpc, nextcube, iphone, aichip, mystere };
 
 export function createObject(kind) {
   return (builders[kind] || imp)();

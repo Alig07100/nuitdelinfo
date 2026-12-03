@@ -1,8 +1,8 @@
-# Les Portails · Nuit de l'Info
+# Le Musée des réussites · Nuit de l'Info 2026
 
-Site web immersif en 3D. Le visiteur arrive devant un portail en pierre, dans la brume et les particules. En faisant défiler la page, il avance et traverse le portail pour entrer dans le premier chapitre.
+Réponse au sujet 2026 « le musée des réussites de l'Humanité (2006-2046) ». Site web immersif en 3D : le visiteur arrive dans une prairie devant deux grandes portes. En faisant défiler la page, il s'approche, les portes s'ouvrent et il entre dans la première salle.
 
-Chaque chapitre raconte un événement technologique à travers un objet 3D qui tourne au scroll pendant que l'histoire se dévoile. Un mini-jeu clôt chaque chapitre ; le réussir ouvre le portail suivant, à chaque fois plus moderne (pierre → gothique → industriel → néon → futuriste). Le cinquième mini-jeu termine l'expérience.
+Chaque salle présente une invention posée sur un piédestal de musée : au scroll, l'objet 3D tourne et son histoire se dévoile. Un mini-jeu clôt chaque salle ; le réussir ouvre le portail suivant, de plus en plus futuriste (grandes portes → portes coulissantes → arche de lumière → anneau orbital → vortex de 2046).
 
 ## Lancer
 
@@ -13,7 +13,7 @@ npm run dev     # site, dans un second terminal → http://localhost:5173
 ```
 
 Le site fonctionne aussi sans le serveur MCP : le dernier défi passe alors en simulation locale.
-Ajouter `?debug` à l'adresse affiche un bouton « Passer » dans les mini-jeux, pratique pour une démo.
+Un bouton jaune « Passer le mini-jeu (temporaire) » permet de sauter chaque défi pendant le développement (à retirer dans `index.html` et `src/main.js`).
 
 ## Héberger le site
 
@@ -40,15 +40,15 @@ npm run preview    # pour vérifier le build en local
 
 ## Parcours
 
-| # | Année | Événement | Objet 3D | Portail | Défi | Mini-jeu |
+| Salle | Année | Invention | Objet 3D | Portail | Défi | Mini-jeu |
 |---|---|---|---|---|---|---|
-| 1 | 1969 | ARPANET, le premier message « LO » | IMP Honeywell 516 et télétype | Pierre | CGI | Machine à sous détournée : arrêter les rouleaux sur L · O · 💥 |
-| 2 | 1981 | L'IBM PC 5150 | PC, écran vert, clavier | Gothique | Capgemini | Casse-briques : les briques sont des morceaux de page web |
-| 3 | 1991 | Le World Wide Web | NeXTcube, premier serveur web | Industriel | KPS | Pingu grimpe une page dont les balises HTML sont les plateformes |
-| 4 | 2007 | L'iPhone | Smartphone tactile | Néon | AMAN | Cyber Escape : hameçonnage, chiffrement, permissions |
-| 5 | 2022 | L'IA générative | Puce d'IA et réseau de neurones | Futuriste | Cyberg | Ouvrir le portail final via le serveur MCP |
+| 1 | 2007 | Le téléphone tactile | Smartphone sur piédestal | Deux grandes portes, prairie | AMAN | Cyber Escape : hameçonnage, chiffrement, permissions |
+| 2 | 2022 | L'IA pour tous | Puce d'IA et réseau de neurones | Portes coulissantes, place urbaine | CGI | Machine à sous détournée : arrêter les rouleaux sur I · A · ✨ |
+| 3 | à choisir | Salle en préparation | Vitrine « ? » | Arche de lumière | Capgemini | Casse-briques : les briques sont des morceaux de page web |
+| 4 | à choisir | Salle en préparation | Vitrine « ? » | Anneau orbital | KPS | Pingu grimpe une page dont les balises HTML sont les plateformes |
+| 5 | 2046 | Salle en préparation | Vitrine « ? » | Vortex de 2046 | Cyberg | Portail final via le serveur MCP |
 
-Les événements, textes et associations se modifient dans `src/chapters/chapters.js`.
+Les inventions, textes et associations se modifient dans `src/chapters/chapters.js`. Les objets 3D disponibles sont dans `src/world/objects.js` (`iphone`, `aichip`, `mystere`, plus `imp`, `ibmpc`, `nextcube` d'une version précédente).
 
 ## Serveur MCP (défi Cyberg)
 

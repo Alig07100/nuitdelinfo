@@ -1,9 +1,8 @@
 // Défi CGI · casino détourné.
-// Une machine à sous où les jetons sont des paquets réseau. Il ne s'agit pas
-// de hasard : chaque rouleau s'arrête quand on le décide. Le jackpot consiste à
-// reproduire le premier message d'Internet : L, O, puis le crash.
-const SYMBOLS = ['L', 'O', 'G', 'I', 'N', '💥'];
-const TARGET = ['L', 'O', '💥'];
+// Une machine à sous où les jetons sont des requêtes envoyées à une IA. Il ne s'agit
+// pas de hasard : chaque rouleau s'arrête quand on le décide. Le jackpot : I · A · ✨.
+const SYMBOLS = ['I', 'A', '✨', '🤖', '0', '1'];
+const TARGET = ['I', 'A', '✨'];
 const CSS = `
 .casino { min-height: 100%; display: grid; place-items: center; padding: 24px 16px 40px; font-family: var(--body); }
 .casino .machine { width: min(560px, 100%); background: linear-gradient(#3a1d12, #1c0e09); border: 2px solid #b8873b; border-radius: 22px; padding: 22px; box-shadow: 0 0 60px rgba(255,170,60,.15), inset 0 0 30px rgba(0,0,0,.6); }
@@ -31,14 +30,14 @@ export function start(root, { onSuccess }) {
   root.innerHTML = `<style>${CSS}</style>
   <div class="casino">
     <div class="machine">
-      <div class="marquee">LE BANDIT D'ARPANET</div>
+      <div class="marquee">LE BANDIT DES NEURONES</div>
       <div class="bulbs">${'<i></i>'.repeat(18)}</div>
       <div class="reels">${[0, 1, 2].map(() => `<div class="reel"><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="payline"></div></div>`).join('')}</div>
       <div class="stops">${[1, 2, 3].map((n) => `<button type="button" data-stop="${n - 1}" disabled>STOP ${n}</button>`).join('')}</div>
-      <button type="button" class="spin">ENVOYER UN PAQUET</button>
-      <div class="row"><span class="tokens">Paquets restants : <b>10</b></span><span class="goal">Jackpot : L · O · 💥</span></div>
+      <button type="button" class="spin">ENVOYER UN PROMPT</button>
+      <div class="row"><span class="tokens">Prompts restants : <b>10</b></span><span class="goal">Jackpot : I · A · ✨</span></div>
       <p class="msg" aria-live="polite">Lancez les rouleaux, puis arrêtez-les vous-même (touches 1, 2, 3 ou Espace).</p>
-      <p class="note">Ici pas de hasard ni de pièges : la machine ralentit avant de s'arrêter, à vous d'anticiper.<br/>Reproduisez le premier message d'Internet : « L », « O »… et le crash.</p>
+      <p class="note">Ici pas de hasard ni de pièges : la machine ralentit avant de s'arrêter, à vous d'anticiper.<br/>Ici, l'IA ne décide rien à votre place : c'est vous qui arrêtez chaque rouleau.</p>
     </div>
   </div>`;
 
@@ -71,14 +70,14 @@ export function start(root, { onSuccess }) {
     if (reels.some((r) => r.state !== 'idle') || won) return;
     if (tokens <= 0) {
       tokens = 5; tokensEl.textContent = tokens;
-      msg.textContent = 'Plus de paquets… Le réseau vous en renvoie 5. Ici, la maison ne gagne pas toujours.';
+      msg.textContent = 'Plus de prompts… On vous en offre 5. Ici, la maison ne gagne pas toujours.';
       return;
     }
     tokens--; tokensEl.textContent = tokens;
     reels.forEach((r) => { r.state = 'spin'; r.speed = r.base; r.el.classList.remove('hit'); });
     stops.forEach((b) => (b.disabled = false));
     spinBtn.disabled = true;
-    msg.textContent = 'Les paquets circulent… Arrêtez chaque rouleau.';
+    msg.textContent = 'Les neurones s’activent… Arrêtez chaque rouleau.';
   }
 
   function stop(i) {
@@ -97,13 +96,13 @@ export function start(root, { onSuccess }) {
     const good = result.filter((s, i) => s === TARGET[i]).length;
     if (good === 3) {
       won = true;
-      msg.textContent = 'JACKPOT ! « LO » puis crash : exactement comme le 29 octobre 1969.';
+      msg.textContent = 'JACKPOT ! I · A · ✨ : l’humain aux commandes de la machine.';
       let n = 0;
       const blink = setInterval(() => { bulbs.forEach((b, k) => b.classList.toggle('on', (k + n) % 2 === 0)); if (++n > 12) { clearInterval(blink); onSuccess(); } }, 120);
       return;
     }
     spinBtn.disabled = false;
-    msg.textContent = good === 2 ? 'Presque ! Deux symboles sur trois.' : good === 1 ? 'Un symbole en place. Visez L, O, 💥.' : 'Paquet perdu. Réessayez !';
+    msg.textContent = good === 2 ? 'Presque ! Deux symboles sur trois.' : good === 1 ? 'Un symbole en place. Visez I, A, ✨.' : 'Réponse ratée. Réessayez !';
   }
 
   function loop(now) {

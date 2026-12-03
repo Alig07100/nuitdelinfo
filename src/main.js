@@ -12,7 +12,33 @@ import { loadProgress, saveProgress } from './progress.js';
 import { startBridge, pushProgress } from './bridge.js';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
-const debug = new URLSearchParams(location.search).has('debug');
+
+// Piédestal de musée avec son cartel (plaque descriptive)
+function createPedestal(c, roman, top) {
+  const g = new THREE.Group();
+  const white = new THREE.MeshStandardMaterial({ color: 0xeeeae2, roughness: 0.45 });
+  const h = top + 1.95;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.25, h - 0.1, 1.25), white);
+  body.position.y = -1.95 + (h - 0.1) / 2; g.add(body);
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.1, 1.45), white);
+  slab.position.y = top - 0.05; g.add(slab);
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.14, 1.45), new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.6 }));
+  plinth.position.y = -1.88; g.add(plinth);
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 220;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#b8955a'; x.fillRect(0, 0, 512, 220);
+  x.fillStyle = '#d9bb84'; x.fillRect(8, 8, 496, 204);
+  x.fillStyle = '#2a1e0f'; x.textAlign = 'center';
+  x.font = '600 30px Cinzel, serif'; x.fillText(`SALLE ${roman} · ${c.year}`, 256, 70);
+  x.font = '500 30px Inter, sans-serif';
+  const words = c.event.split(' '); let line = '', y = 130;
+  for (const w of words) { if (x.measureText(line + w).width > 440) { x.fillText(line.trim(), 256, y); line = ''; y += 38; } line += w + ' '; }
+  x.fillText(line.trim(), 256, y);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.39), new THREE.MeshStandardMaterial({ map: tex, metalness: 0.6, roughness: 0.35 }));
+  plaque.position.set(0, top - 0.45, 0.63); g.add(plaque);
+  return g;
+}
 const isMobile = () => window.innerWidth < 760;
 
 /* ---------- Rendu ---------- */
@@ -59,6 +85,7 @@ function setEra(i) {
   scene.background = new THREE.Color(e.bg);
   scene.fog = new THREE.FogExp2(e.fog, e.density);
   bloom.strength = e.bloom;
+  renderer.toneMappingExposure = e.exposure ?? 1.1;
 }
 
 function scrollProgress() {
@@ -115,14 +142,16 @@ function showPortal(i) {
   group.add(portal.group);
   const env = createEnvironment(i);
   group.add(env.group);
-  const moon = new THREE.DirectionalLight(i < 2 ? 0xb8c8ff : 0xffffff, i < 3 ? 1.6 : 0.6);
-  moon.position.set(-4, 8, 10);
-  group.add(moon);
+  if (i > 0) {
+    const moon = new THREE.DirectionalLight(0xc8d8ff, i < 3 ? 1.4 : 0.6);
+    moon.position.set(-4, 8, 10);
+    group.add(moon);
+  }
   const intro = i === 0
-    ? `<p class="kicker">Nuit de l'Info</p><h1>Les Portails</h1>
-       <p class="lede">Cinq portails, cinq révolutions technologiques. Chacun s'ouvre sur une époque ; réussissez son défi pour atteindre le suivant.</p>`
+    ? `<p class="kicker">Nuit de l'Info 2026 · Retour de 2046</p><h1>Le Musée des réussites</h1>
+       <p class="lede">Projeté vingt ans dans le futur, vous en avez rapporté les plus belles inventions de l'Humanité. Cinq portails mènent à cinq salles ; réussissez le défi de chacune pour ouvrir la suivante.</p>`
     : `<p class="kicker">Portail ${ROMAN[i]} · ${c.year}</p><h2>${c.portalName}</h2>
-       <p class="lede">Le portail s'est modernisé. De l'autre côté, ${c.year} : ${c.event}.</p>`;
+       <p class="lede">Plus vous avancez, plus les portails viennent du futur. Derrière celui-ci : ${c.event.toLowerCase() === 'salle en préparation' ? 'une salle encore en préparation' : c.event}.</p>`;
   scrollEl.innerHTML = `
     <section class="screen top">${intro}<p class="hint">Faites défiler pour avancer ↓</p></section>
     <section class="spacer"></section>`;
@@ -135,7 +164,7 @@ function showPortal(i) {
       camTarget.set(mouse.x * 0.4 * (1 - e), 1.7 + mouse.y * 0.2 * (1 - e) + e * 0.4, 13 - e * 14.5);
       camera.position.lerp(camTarget, 0.08);
       camera.lookAt(0, 3.1 - e * 0.9, camera.position.z - 8);
-      portal.update(t); env.update(t);
+      portal.update(t, e); env.update(t);
       const z = camera.position.z;
       if (!busy) flash.style.opacity = String(Math.min(1, Math.max(0, (3.2 - z) / 3)));
       if (z < 0.4 && !busy) transition(() => showChapter(i));
@@ -148,10 +177,27 @@ function showChapter(i) {
   const c = chapters[i];
   setEra(i);
   const group = new THREE.Group();
+  // salle de musée : fond sombre quelle que soit l'époque
+  scene.background = new THREE.Color(0x0b0c10);
+  scene.fog = new THREE.FogExp2(0x0b0c10, 0.035);
+  renderer.toneMappingExposure = 1.0;
+  bloom.strength = Math.min(bloom.strength, 0.6);
   const obj = createObject(c.object);
   const holder = new THREE.Group();
-  holder.add(obj.group);
+  const spin = new THREE.Group();
+  spin.add(obj.group);
+  obj.group.scale.setScalar(0.85);
+  const box = new THREE.Box3().setFromObject(obj.group);
+  const PEDESTAL_TOP = -0.55;
+  spin.position.y = PEDESTAL_TOP - box.min.y + 0.05;
+  holder.add(spin);
+  holder.add(createPedestal(c, ROMAN[i], PEDESTAL_TOP));
   group.add(holder);
+  // sol du musée et faisceau de projecteur
+  const floorMesh = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.35, metalness: 0.4 }));
+  floorMesh.rotation.x = -Math.PI / 2; floorMesh.position.y = -1.95; group.add(floorMesh);
+  const spot = new THREE.SpotLight(0xfff4e0, 32, 14, 0.42, 0.55, 1.2);
+  spot.position.set(0, 5.5, 1); holder.add(spot); spot.target = spin; holder.add(spot.target);
   const env = createEnvironment(i, { floor: false });
   group.add(env.group);
   const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(3, 5, 6); group.add(key);
@@ -167,11 +213,13 @@ function showChapter(i) {
     return new THREE.CanvasTexture(cv);
   })();
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), new THREE.MeshBasicMaterial({ map: haloTex, color: c.color, transparent: true, opacity: 0.35, depthWrite: false }));
-  halo.position.z = -2.5; holder.add(halo);
+  halo.position.set(0, 0.3, -2.5); holder.add(halo);
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(1.5, 6.5, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff4e0, transparent: true, opacity: 0.03, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  beam.position.set(0, 1.7, 0.3); holder.add(beam);
 
   scrollEl.innerHTML = `
     <section class="screen">
-      <p class="kicker">Chapitre ${ROMAN[i]} · ${c.year}</p>
+      <p class="kicker">Salle ${ROMAN[i]} · ${c.year}</p>
       <h2>${c.event}</h2>
       <p class="hint">Faites défiler pour découvrir l'histoire ↓</p>
     </section>
@@ -181,7 +229,7 @@ function showChapter(i) {
       </article></section>`).join('')}
     <section class="end"><article class="card">
       <p class="year">Défi ${ROMAN[i]} · ${c.challenge}</p>
-      <h3>${i === 4 ? 'Ouvrez le dernier portail' : 'Le portail suivant est verrouillé'}</h3>
+      <h3>${i === 4 ? 'Ouvrez le dernier portail' : 'La salle suivante est verrouillée'}</h3>
       <p>${i === 4 ? 'Réussissez ce dernier défi pour clore le voyage.' : 'Réussissez le mini-jeu pour le déverrouiller.'}</p>
       <button type="button" class="cta" id="play">Relever le défi</button>
     </article></section>`;
@@ -193,11 +241,10 @@ function showChapter(i) {
     mode: 'chapter', index: i, group,
     update(p, t) {
       const m = isMobile();
-      holder.position.set(m ? 0 : 1.7, m ? 0.9 : 0.1, 0);
-      holder.scale.setScalar((m ? 0.75 : 1) * (0.7 + 0.3 * Math.min(1, p * 8)));
-      obj.group.rotation.y += ((-0.5 + p * Math.PI * 2.2) - obj.group.rotation.y) * 0.1;
-      obj.group.rotation.x = Math.sin(p * Math.PI) * 0.25 + Math.sin(t * 0.6) * 0.03;
-      obj.group.position.y = Math.sin(t * 0.8) * 0.06;
+      holder.position.set(m ? 0 : 1.8, m ? 0.75 : 0.05, 0);
+      holder.scale.setScalar((m ? 0.7 : 1) * (0.85 + 0.15 * Math.min(1, p * 8)));
+      spin.rotation.y += ((-0.5 + p * Math.PI * 2.2) - spin.rotation.y) * 0.1;
+      spin.rotation.x = Math.sin(p * Math.PI) * 0.12;
       obj.update(t); env.update(t);
       camTarget.set(mouse.x * 0.3, 0.3 + mouse.y * 0.2, 6.5);
       camera.position.lerp(camTarget, 0.05);
@@ -232,9 +279,9 @@ function showFinale() {
   group.add(env.group);
   scrollEl.innerHTML = `
     <section class="screen top">
-      <p class="kicker">Fin du voyage</p>
-      <h2>53 ans en cinq portails</h2>
-      <p class="lede">Du message « LO » d'ARPANET aux IA branchées par MCP, vous avez traversé l'histoire qui a construit le numérique d'aujourd'hui.</p>
+      <p class="kicker">Fin de la visite</p>
+      <h2>Le musée vous remercie</h2>
+      <p class="lede">Des premiers écrans tactiles jusqu'à 2046, vous avez parcouru les réussites qui façonnent notre avenir. À vous de construire la suite.</p>
       <ul class="recap">${chapters.map((c) => `<li><b>${c.year}</b><span>${c.event}</span></li>`).join('')}</ul>
       <div><button type="button" class="cta" id="restart">Recommencer le voyage</button></div>
     </section>`;
@@ -266,7 +313,7 @@ async function openGame(i) {
   gameIndex = i;
   document.getElementById('game-kicker').textContent = `Défi ${ROMAN[i]} · ${c.challenge}`;
   document.getElementById('game-title').textContent = c.event;
-  document.getElementById('game-skip').hidden = !debug;
+  document.getElementById('game-skip').hidden = false; // TEMPORAIRE : bouton pour passer les mini-jeux
   winEl.hidden = true;
   gameRoot.innerHTML = '';
   gameEl.hidden = false;

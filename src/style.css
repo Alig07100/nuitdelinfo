@@ -9,11 +9,11 @@
   --body: 'Inter', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
 }
-body[data-era='1'] { --accent: #c9a2ff; }
-body[data-era='2'] { --accent: #ff9b45; --display: 'Inter', system-ui, sans-serif; }
-body[data-era='3'] { --accent: #ff4fd8; --display: 'Inter', system-ui, sans-serif; }
-body[data-era='4'] { --accent: #5ff2ff; --display: 'JetBrains Mono', monospace; }
-body[data-era='5'] { --accent: #ffe08a; }
+body[data-era='0'] { --accent: #ffc46b; }
+body[data-era='1'] { --accent: #7fd6ff; --display: 'Inter', system-ui, sans-serif; }
+body[data-era='2'] { --accent: #5ff2ff; --display: 'Inter', system-ui, sans-serif; }
+body[data-era='3'] { --accent: #ff4fd8; --display: 'JetBrains Mono', monospace; }
+body[data-era='4'] { --accent: #b48cff; --display: 'JetBrains Mono', monospace; }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html { scroll-behavior: auto; }
@@ -57,6 +57,7 @@ button { font: inherit; cursor: pointer; }
 #scroll a, #scroll button, .card { pointer-events: auto; }
 .screen { min-height: 100vh; display: grid; place-content: center; text-align: center; gap: 1rem; padding: 0 20px; }
 .screen.top { place-content: start center; padding-top: 13vh; min-height: 100vh; }
+.screen.top .lede { background: rgba(10, 12, 16, .55); padding: 10px 16px; border-radius: 12px; backdrop-filter: blur(4px); color: #e2dccd; }
 .spacer { height: 260vh; }
 .kicker { font-family: var(--mono); font-size: .78rem; letter-spacing: .3em; text-transform: uppercase; color: var(--accent); }
 .screen h1 {
@@ -106,6 +107,7 @@ button { font: inherit; cursor: pointer; }
 .game-kicker { font-family: var(--mono); font-size: .75rem; letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
 #game-title { font-family: var(--display); font-weight: 400; font-size: clamp(1.4rem, 4vw, 2.2rem); }
 .game-actions { display: flex; gap: 8px; }
+.game-actions button.skip { color: #0b0d12; background: #ffd27a; border-color: #ffd27a; font-weight: 600; }
 .game-actions button { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font-size: .85rem; }
 #game-root { flex: 1; position: relative; overflow: auto; }
 #game-win {
