@@ -12,7 +12,7 @@ export const chapters = [
     portal: 'portes',
     portalName: 'Les grandes portes',
     game: 'telephone',
-    challenge: 'Un jeu dans le téléphone',
+    challenge: 'Rétablir les appels',
     color: 0xffc46b,
     steps: [
       { year: '9 janvier 2007', title: 'Trois appareils en un', text: "À San Francisco, Apple présente l'iPhone : « un iPod, un téléphone et un navigateur Internet » réunis dans un seul objet." },
