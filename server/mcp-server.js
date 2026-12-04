@@ -1,134 +1,98 @@
-// Serveur MCP des Portails (défi Cyberg).
+// Serveur MCP « IA qu'à demander » (défi Cyberg) : le cerveau du Musée des réussites.
 // Transport : Streamable HTTP sur http://localhost:3333/mcp (sans état, réponses JSON).
-// Il expose 5 outils pour consulter le parcours et agir sur le site ouvert dans le navigateur,
-// plus une petite API interne (/api/*) que le site interroge pour se synchroniser.
+// Les outils (src/mcp/core.js) consultent le musée et agissent sur le site ouvert dans le navigateur :
+// téléporter le visiteur, faire parler un personnage, ouvrir la vitrine secrète.
+// Le site se synchronise par une petite API interne (/api/*).
+// Avec un dossier dist/ (npm run build), ce même serveur sert aussi le site : `npm start` suffit pour héberger.
 import http from 'node:http';
 import { randomInt } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { chapters } from '../src/chapters/chapters.js';
+import { createTools, newCode } from '../src/mcp/core.js';
+import { createNpcChat, ChatSchema } from './npc-chat.js';
 
 const PORT = Number(process.env.PORT) || 3333;
 const HOST = process.env.HOST || '127.0.0.1';
 const MAX_BODY = 16 * 1024;
+const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173')
   .split(',').map((s) => s.trim()).filter(Boolean);
 
 // ---- État partagé avec le site ----
-const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const newCode = () => 'MCP-' + Array.from({ length: 4 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
 const state = {
-  progress: { reached: 0, finished: false, mode: 'portal', chapter: 1 },
-  finalCode: newCode(),
-  finalOpened: false,
-  attempts: [], // horodatages des essais de code (limitation de débit)
-  commands: [],
+  progress: { reached: 0, finished: false, keys: 0, mode: 'exterior', room: -1, cyberg: false },
+  secret: newCode(randomInt),
+  attempts: [], says: [], commands: [],
 };
-
-const text = (t) => ({ content: [{ type: 'text', text: t }] });
-const json = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o, null, 2) }], structuredContent: o });
-const isUnlocked = (n) => state.progress.finished || n - 1 <= state.progress.reached;
+const tools = createTools(state);
+const npc = createNpcChat(state, tools);
 
 function buildServer() {
-  const server = new McpServer({ name: 'portails-nuit-info', version: '1.0.0' });
-
-  server.registerTool('lister_chapitres', {
-    title: 'Lister les chapitres',
-    description: 'Liste les cinq chapitres du site Les Portails, avec leur année, leur événement et leur état (débloqué ou non).',
-    inputSchema: {},
-  }, async () => json({
-    chapitres: chapters.map((c) => ({ numero: c.id, annee: c.year, evenement: c.event, portail: c.portalName, defi: c.challenge, debloque: isUnlocked(c.id) })),
-  }));
-
-  server.registerTool('consulter_chapitre', {
-    title: 'Consulter un chapitre',
-    description: "Raconte l'histoire d'un chapitre (1 à 5). Un chapitre verrouillé ne révèle que son titre. Le chapitre 5 contient la clé du portail final.",
-    inputSchema: { numero: z.number().int().min(1).max(5).describe('Numéro du chapitre, de 1 à 5') },
-  }, async ({ numero }) => {
-    const c = chapters[numero - 1];
-    if (!isUnlocked(numero)) return json({ numero, annee: c.year, evenement: c.event, verrouille: true, message: 'Réussissez les défis précédents pour lire ce chapitre.' });
-    const out = { numero, annee: c.year, evenement: c.event, histoire: c.steps.map((s) => `${s.year} · ${s.title} : ${s.text}`) };
-    if (numero === 5) out.cle_portail_final = state.finalCode;
-    return json(out);
+  const server = new McpServer({ name: 'musee-des-reussites', version: '2.0.0' }, {
+    instructions: "Serveur du Musée des réussites de l'Humanité (2006-2046), un musée 3D en ligne. Vous pouvez consulter les salles et les visiteurs, et agir sur le site : téléporter le visiteur, faire parler un personnage, ouvrir la vitrine secrète (code dans les archives de la salle II).",
   });
-
-  server.registerTool('progression', {
-    title: 'Progression du visiteur',
-    description: 'Indique où en est le visiteur sur le site (chapitre en cours, chapitres débloqués, parcours terminé).',
-    inputSchema: {},
-  }, async () => json({
-    chapitre_en_cours: state.progress.chapter,
-    ecran: state.progress.mode,
-    chapitres_debloques: chapters.filter((c) => isUnlocked(c.id)).map((c) => c.id),
-    portail_final_ouvert: state.finalOpened,
-    parcours_termine: !!state.progress.finished,
-  }));
-
-  server.registerTool('aller_au_chapitre', {
-    title: 'Aller à un chapitre',
-    description: 'Agit sur le site : fait voyager le navigateur du visiteur vers un chapitre déjà débloqué.',
-    inputSchema: { numero: z.number().int().min(1).max(5).describe('Numéro du chapitre, de 1 à 5') },
-  }, async ({ numero }) => {
-    if (!isUnlocked(numero)) return { ...text(`Le chapitre ${numero} est encore verrouillé.`), isError: true };
-    state.commands.push({ type: 'goto', chapter: numero });
-    state.commands = state.commands.slice(-5);
-    return text(`Le site part vers le chapitre ${numero} : ${chapters[numero - 1].event}.`);
-  });
-
-  server.registerTool('ouvrir_portail_final', {
-    title: 'Ouvrir le portail final',
-    description: 'Agit sur le site : ouvre le cinquième portail avec la clé trouvée dans le chapitre 5 et termine le défi. 5 essais par minute au maximum.',
-    inputSchema: { cle: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{4,16}$/, 'Format attendu : MCP-XXXX').describe('Clé du portail, au format MCP-XXXX') },
-  }, async ({ cle }) => {
-    const now = Date.now();
-    state.attempts = state.attempts.filter((t) => now - t < 60_000);
-    if (state.attempts.length >= 5) return { ...text('Trop de tentatives. Patientez une minute.'), isError: true };
-    state.attempts.push(now);
-    if (!isUnlocked(5)) return { ...text('Le chapitre 5 doit être débloqué avant de toucher au portail final.'), isError: true };
-    if (cle !== state.finalCode) return { ...text('Clé refusée. Consultez le chapitre 5 pour la trouver.'), isError: true };
-    state.finalOpened = true;
-    return text('Clé acceptée. Le portail final s’ouvre sur le site : le voyage est terminé !');
-  });
-
+  for (const t of tools) {
+    server.registerTool(t.name, { title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: !t.acts } }, async (args) => t.run(args));
+  }
   return server;
 }
 
 // ---- HTTP ----
 function cors(req, res) {
   const origin = req.headers.origin;
-  if (origin && ALLOWED_ORIGINS.includes(origin)) {
+  const self = origin && req.headers.host && (origin === `http://${req.headers.host}` || origin === `https://${req.headers.host}`);
+  const ok = !origin || self || ALLOWED_ORIGINS.includes(origin);
+  if (origin && ok) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
   }
-  return !origin || ALLOWED_ORIGINS.includes(origin);
+  return ok;
 }
 
 function readJson(req) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolveBody, reject) => {
     let size = 0; const chunks = [];
     req.on('data', (c) => { size += c.length; if (size > MAX_BODY) { reject(new Error('too_large')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined); } catch { reject(new Error('bad_json')); } });
+    req.on('end', () => { try { resolveBody(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined); } catch { reject(new Error('bad_json')); } });
     req.on('error', reject);
   });
 }
 
-const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
 const ProgressSchema = z.object({
   reached: z.number().int().min(0).max(4),
   finished: z.boolean().optional(),
-  mode: z.enum(['portal', 'chapter', 'finale']).optional(),
-  chapter: z.number().int().min(1).max(5).optional(),
+  keys: z.number().int().min(0).max(1).optional(),
+  mode: z.enum(['exterior', 'hall', 'world', 'game']).optional(),
+  room: z.number().int().min(-1).max(4).optional(),
+  cyberg: z.boolean().optional(),
 }).strip();
 
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg' };
+async function serveStatic(pathname, res) {
+  let rel;
+  try { rel = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, ''); } catch { return false; }
+  let file = resolve(join(DIST, rel || 'index.html'));
+  if (file !== DIST && !file.startsWith(DIST + sep)) return false; // pas de sortie du dossier dist
+  try { if ((await stat(file)).isDirectory()) file = join(file, 'index.html'); } catch { return false; }
+  try {
+    const data = await readFile(file);
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
+    res.end(data); return true;
+  } catch { return false; }
+}
+
 const httpServer = http.createServer(async (req, res) => {
-  const allowed = cors(req, res);
-  if (!allowed) return send(res, 403, { error: 'origin_not_allowed' });
+  if (!cors(req, res)) return send(res, 403, { error: 'origin_not_allowed' });
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  const url = new URL(req.url, 'http://localhost');
   try {
     if (url.pathname === '/mcp') {
       if (req.method !== 'POST') return send(res, 405, { jsonrpc: '2.0', error: { code: -32000, message: 'Méthode non autorisée' }, id: null });
@@ -142,28 +106,35 @@ const httpServer = http.createServer(async (req, res) => {
     if (url.pathname === '/api/progress' && req.method === 'POST') {
       const parsed = ProgressSchema.safeParse(await readJson(req));
       if (!parsed.success) return send(res, 400, { error: 'invalid_progress' });
-      const wasFinished = state.progress.finished;
-      state.progress = { ...state.progress, ...parsed.data };
-      // nouveau parcours : on remet le portail final à zéro avec une nouvelle clé
-      if (wasFinished && !parsed.data.finished && parsed.data.reached === 0) { state.finalOpened = false; state.finalCode = newCode(); }
-      return send(res, 200, { ok: true });
+      const restart = parsed.data.reached === 0 && !parsed.data.finished && state.progress.reached > 0;
+      // la vitrine secrète est un état du serveur : le site ne peut pas l'ouvrir tout seul
+      state.progress = { ...state.progress, ...parsed.data, cyberg: restart ? false : state.progress.cyberg || false };
+      if (restart) state.secret = newCode(randomInt);
+      return send(res, 200, { ok: true, cyberg: state.progress.cyberg });
+    }
+    if (url.pathname === '/api/npc-chat' && req.method === 'POST') {
+      const parsed = ChatSchema.safeParse(await readJson(req));
+      if (!parsed.success) return send(res, 400, { error: 'invalid_message' });
+      const out = await npc.chat(parsed.data, req.socket.remoteAddress || '?');
+      return send(res, out.status, out.body);
     }
     if (url.pathname === '/api/commands' && req.method === 'GET') {
       const commands = state.commands; state.commands = [];
       return send(res, 200, { commands });
     }
     if (url.pathname === '/api/state' && req.method === 'GET') {
-      return send(res, 200, { finalOpened: state.finalOpened, progress: state.progress });
+      return send(res, 200, { cyberg: state.progress.cyberg, progress: state.progress, npcAi: npc.enabled });
     }
-    if (url.pathname === '/' && req.method === 'GET') {
-      return send(res, 200, { name: 'portails-nuit-info', mcp: '/mcp', transport: 'streamable-http' });
-    }
+    if (req.method === 'GET' && await serveStatic(url.pathname, res)) return;
+    if (url.pathname === '/' && req.method === 'GET') return send(res, 200, { name: 'musee-des-reussites', mcp: '/mcp', transport: 'streamable-http' });
     send(res, 404, { error: 'not_found' });
   } catch (err) {
-    if (!res.headersSent) send(res, err.message === 'too_large' ? 413 : 400, { error: err.message || 'bad_request' });
+    if (!res.headersSent) send(res, err.message === 'too_large' ? 413 : 400, { error: err.message === 'too_large' || err.message === 'bad_json' ? err.message : 'bad_request' });
   }
 });
 
 httpServer.listen(PORT, HOST, () => {
-  console.log(`Serveur MCP des Portails : http://${HOST}:${PORT}/mcp`);
+  console.log(`Musée des réussites · serveur MCP : http://${HOST}:${PORT}/mcp`);
+  console.log(`Site : http://${HOST}:${PORT}/ (si npm run build a été lancé)`);
+  console.log(npc.enabled ? `Visiteurs IA : activés (${npc.model})` : 'Visiteurs IA : désactivés (pas de ANTHROPIC_API_KEY), dialogues écrits utilisés');
 });

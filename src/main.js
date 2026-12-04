@@ -9,12 +9,12 @@ import { createObject } from './world/objects.js';
 import { createEnvironment, eras, TREE_SPOTS } from './world/environment.js';
 import { createCrowd } from './world/npcs.js';
 import { HALL_NPCS, HALL_SPOTS, EXT_NPCS, EXT_SPOTS, WORLD_NPCS, WORLD_SPOTS, AMBIENT_CHAT } from './world/dialogues.js';
-import { createHall, createDoorFrame, DOOR_ANGLES, HALL_R } from './world/hall.js';
+import { createHall, createSecretVitrine, createDoorFrame, DOOR_ANGLES, HALL_R } from './world/hall.js';
 import { createWorld } from './worlds/index.js';
 import { loadSky } from './world/assets.js';
 import { games } from './games/index.js';
 import { loadProgress, saveProgress } from './progress.js';
-import { startBridge, pushProgress } from './bridge.js';
+import { startBridge, pushProgress, API } from './bridge.js';
 import { createQuality } from './quality.js';
 import { createPlayer } from './player.js';
 
@@ -141,13 +141,15 @@ async function transition(fn) {
   player.enabled = true;
 }
 
+const syncServer = () => pushProgress({ reached: progress.reached, finished: !!progress.finished, keys: progress.keys, cyberg: !!progress.cyberg, mode: stage?.mode || 'exterior', room: stage?.mode === 'world' ? stage.index : -1 });
+const MCP_PUBLIC = (() => { try { return new URL(`${API}mcp`, location.href).href; } catch { return '/mcp'; } })();
 function swapStage(next) {
   if (stage) { scene.remove(stage.group); stage.dispose?.(); disposeTree(stage.group); }
   stage = next;
   scene.add(stage.group);
   Q.resetGrace();
   renderNav();
-  pushProgress({ ...progress, mode: stage.mode, chapter: stage.index + 1 });
+  syncServer();
 }
 
 /* ---------- Interactions (touche E ou clic) ---------- */
@@ -209,10 +211,64 @@ function storyPanel(i) {
 }
 /* ---------- Conversation avec un visiteur ---------- */
 const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-function talkPanel(n) {
+let npcAi = false; // vrai si le serveur a une clé API : les visiteurs répondent librement
+fetch(`${API}api/state`, { cache: 'no-store' }).then((r) => r.json()).then((d) => { npcAi = !!d.npcAi; }).catch(() => {});
+
+function aiTalk(n) {
   const d = n.def;
   n.talking = true;
-  const ctx = { progress, chapters, roman: ROMAN, next: Math.max(0, guideDoor()) };
+  n.aiHistory ||= [];
+  const quick = d.talk.start.choices.map(([label]) => label).filter((l) => !l.startsWith('Ouvrir'));
+  openPanel(`
+    <p class="kicker">${esc(d.role || 'Visiteur')} · IA</p>
+    <h2>${esc(d.name)}</h2>
+    <div class="chat-log" aria-live="polite"></div>
+    <div class="chat-quick">${quick.map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}${d.talk.start.choices.some(([, nx]) => nx === '@terminal') ? '<button type="button" data-term>Ouvrir le Terminal MCP</button>' : ''}</div>
+    <form class="chat-form"><input type="text" maxlength="300" placeholder="Écrivez à ${esc(d.name)}…" aria-label="Votre message" autocomplete="off" /><button type="submit" class="q">Envoyer</button></form>`,
+  (p) => {
+    const log = p.querySelector('.chat-log'), input = p.querySelector('input'), form = p.querySelector('form');
+    const add = (who, text) => { const el = document.createElement('p'); el.className = `msg ${who}`; el.textContent = text; log.append(el); log.scrollTop = log.scrollHeight; return el; };
+    if (!n.aiHistory.length) add('npc', typeof d.talk.start.text === 'function' ? d.talk.start.text({ progress, chapters, roman: ROMAN, next: Math.max(0, guideDoor()), mcpUrl: MCP_PUBLIC }) : d.talk.start.text);
+    for (const h of n.aiHistory) add(h.role === 'user' ? 'me' : 'npc', h.text);
+    let busyChat = false;
+    const ask = async (text) => {
+      text = text.trim().slice(0, 300);
+      if (!text || busyChat) return;
+      busyChat = true; input.value = '';
+      add('me', text);
+      const wait = add('npc wait', `${d.name} réfléchit…`);
+      try {
+        const r = await fetch(`${API}api/npc-chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: d.name, message: text, history: n.aiHistory.slice(-12) }) });
+        const data = await r.json().catch(() => ({}));
+        if (r.status === 503 || (!r.ok && !data.reply)) throw new Error(data.error || 'ai');
+        wait.remove();
+        add('npc', data.reply);
+        n.aiHistory.push({ role: 'user', text }, { role: 'assistant', text: String(data.reply).slice(0, 600) });
+        n.p && n.bubble && (n.bubble.visible = false);
+        for (const a of data.actions || []) {
+          if (a.type === 'goto') { setTimeout(() => { closePanel(true); aiGoto(a.room); }, 1600); }
+          else if (a.type === 'say') aiSay(a.name, a.text);
+          else if (a.type === 'vitrine') aiVitrine();
+        }
+      } catch {
+        wait.remove();
+        npcAi = false;
+        add('npc', `(${d.name} n'a plus de cerveau IA pour l'instant : on repasse aux questions écrites.)`);
+        setTimeout(() => talkPanel(n), 1400);
+      } finally { busyChat = false; input.focus(); }
+    };
+    form.addEventListener('submit', (e) => { e.preventDefault(); ask(input.value); });
+    p.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => ask(b.dataset.q); });
+    p.querySelector('[data-term]')?.addEventListener('click', () => { closePanel(); openTerminal(); });
+    setTimeout(() => input.focus({ preventScroll: true }), 50);
+  }, () => { n.talking = false; });
+  n.talking = true;
+}
+function talkPanel(n) {
+  const d = n.def;
+  if (npcAi) return aiTalk(n);
+  n.talking = true;
+  const ctx = { progress, chapters, roman: ROMAN, next: Math.max(0, guideDoor()), mcpUrl: MCP_PUBLIC };
   const render = (id) => {
     const node = d.talk[id];
     const text = typeof node.text === 'function' ? node.text(ctx) : node.text;
@@ -223,8 +279,8 @@ function talkPanel(n) {
       <p class="talk-text" aria-live="polite">${esc(text)}</p>
       <div class="talk-choices">${choices.map(([label], k) => `<button type="button" class="${k === choices.length - 1 ? 'bye' : 'q'}" data-c="${k}"><kbd>${k + 1}</kbd> ${esc(label)}</button>`).join('')}</div>`,
     (p) => {
-      p.querySelectorAll('[data-c]').forEach((b) => { b.onclick = () => { const nx = choices[Number(b.dataset.c)][1]; if (nx) render(nx); else closePanel(true); }; });
-      p.onkeydown = (e) => { const k = Number(e.key); if (k >= 1 && k <= choices.length) { e.preventDefault(); p.querySelector(`[data-c="${k - 1}"]`).click(); } };
+      p.querySelectorAll('[data-c]').forEach((b) => { b.onclick = () => { const nx = choices[Number(b.dataset.c)][1]; if (nx === '@terminal') { closePanel(); openTerminal(); } else if (nx) render(nx); else closePanel(true); }; });
+      p.onkeydown = (e) => { if (e.target.tagName === 'INPUT') return; const k = Number(e.key); if (k >= 1 && k <= choices.length) { e.preventDefault(); p.querySelector(`[data-c="${k - 1}"]`).click(); } };
       p.tabIndex = -1;
     }, () => { n.talking = false; });
     n.talking = true;
@@ -282,6 +338,7 @@ function kiosk() {
 /* ---------- Le hall ---------- */
 const HALL_POS_EXT = new THREE.Vector3(0, 0.77, -(HALL_R + 2));  // le hall derrière la façade, vu de dehors
 const KIOSK_HALL = new THREE.Vector3(7.4, 0, 9.2);
+const SECRET_POS = new THREE.Vector3(-7.4, 0, 9.2);
 const HALL_EXPOSURE = 0.9, HALL_ENV = 0.2;
 function doorState(d) {
   if (progress.finished || d <= progress.reached) return 'open';
@@ -364,7 +421,7 @@ function showExterior({ from = 'start' } = {}) {
   if (from === 'hall') player.place(0, 0.77, -0.5, Math.PI); else player.place(0, 0, 24, 0);
   const interact = [{ pos: new THREE.Vector3(3.2, 0, 13), r: 2.4, label: () => 'Ouvrir la borne des défis', act: kioskPanel }];
   const crowd = addCrowd(group, world, interact, EXT_NPCS, { spots: EXT_SPOTS, lookAt: [new THREE.Vector3(0, 0, 0)], extra: extraVisitors(6), extraChat: AMBIENT_CHAT });
-  swapStage({
+  swapStage({ crowd,
     mode: 'exterior', index: 0, group, world, rebuild: () => showExterior({ from }), interact,
     update(t, dt) {
       env.update(t); hall.updateGuide(t); crowd.update(t, dt, player.pos);
@@ -425,7 +482,7 @@ function showHall({ at = null, yaw = 0, arrive = false, door = -1, finale = fals
     act: () => {
       if (doorState(d.index) === 'key') {
         progress.reached = d.index; progress.keys = 0; saveProgress(progress); renderKeys();
-        pushProgress({ ...progress, mode: 'hall', chapter: d.index + 1 });
+        syncServer();
         d.setLocked(false); hall.setGuide(-1); renderNav();
       }
       d.setTarget(1);
@@ -435,12 +492,21 @@ function showHall({ at = null, yaw = 0, arrive = false, door = -1, finale = fals
   }));
   interact.push({ pos: new THREE.Vector3(0, 0, HALL_R - 0.6), r: 2.2, label: () => 'Sortir du musée', act: () => transition(() => showExterior({ from: 'hall' })) });
   interact.push({ pos: KIOSK_HALL.clone(), r: 2.2, label: () => 'Ouvrir la borne des défis', act: kioskPanel });
-  const sights = [...hall.sights, ...hall.doors.map((d) => d.root.position)];
+  // vitrine secrète du défi Cyberg, ouverte par une IA via le serveur MCP
+  const secret = createSecretVitrine();
+  secret.group.position.copy(SECRET_POS); secret.group.rotation.y = Math.atan2(-SECRET_POS.x, -SECRET_POS.z); group.add(secret.group);
+  secret.setOpen(!!progress.cyberg, true);
+  world.colliders.push({ x: SECRET_POS.x, z: SECRET_POS.z, r: 0.95 });
+  interact.push({ pos: SECRET_POS.clone(), r: 2.4,
+    label: () => (progress.cyberg ? 'Vitrine « IA qu\'à demander » : ouverte par votre IA' : '🔒 Vitrine secrète : seule une IA branchée au musée peut l\'ouvrir'),
+    act: () => openTerminal() });
+  const sights = [...hall.sights, SECRET_POS, ...hall.doors.map((d) => d.root.position)];
   const crowd = addCrowd(group, world, interact, HALL_NPCS, { spots: HALL_SPOTS, lookAt: sights, extra: extraVisitors(10), extraChat: AMBIENT_CHAT });
-  swapStage({
+  swapStage({ crowd,
     mode: 'hall', index: Math.max(0, guideDoor()), group, world, interact,
     rebuild: () => showHall({}),
-    update(t, dt) { hall.doors.forEach((d) => d.update(dt)); hall.updateGuide(t); crowd.update(t, dt, player.pos); },
+    secret,
+    update(t, dt) { hall.doors.forEach((d) => d.update(dt)); hall.updateGuide(t); crowd.update(t, dt, player.pos); secret.update(t, dt); },
   });
   if (finale) finalePanel();
 }
@@ -483,7 +549,7 @@ function showWorld(i) {
     { pos: new THREE.Vector3(0, 0, 14), r: 2.6, label: () => 'Retour au grand hall', act: () => transition(() => showHall({ door: i })) },
   ];
   const crowd = addCrowd(group, w, interact, WORLD_NPCS[i] || [], { spots: WORLD_SPOTS, lookAt: [new THREE.Vector3(0, 0, 0)], extra: extraVisitors(5), extraChat: ['Incroyable !', `On se croirait en ${c.year}`, 'Regarde le piédestal !', 'Tu as relevé le défi ?'], seed: 11 + i });
-  swapStage({
+  swapStage({ crowd,
     mode: 'world', index: i, group, world: w, rebuild: () => showWorld(i),
     interact,
     update(t, dt) {
@@ -525,10 +591,10 @@ const winEl = document.getElementById('game-win');
 let cleanupGame = null;
 let gameIndex = -1;
 
-async function openGame(i) {
-  const c = chapters[i];
+async function openGame(i, special = null) {
+  const c = special || chapters[i];
   gameIndex = i;
-  document.getElementById('game-kicker').textContent = `Défi ${ROMAN[i]} · ${c.challenge}`;
+  document.getElementById('game-kicker').textContent = special ? special.kicker : `Défi ${ROMAN[i]} · ${c.challenge}`;
   document.getElementById('game-title').textContent = c.event;
   document.getElementById('game-skip').hidden = false; // TEMPORAIRE : bouton pour passer les mini-jeux
   winEl.hidden = true;
@@ -540,17 +606,58 @@ async function openGame(i) {
   const onSuccess = () => {
     if (won || gameIndex !== i) return;
     won = true;
-    winGame(i);
+    if (special) special.onWin(); else winGame(i);
   };
   try {
     const mod = await games[c.game]();
     if (gameIndex !== i) return;
-    cleanupGame = mod.start(gameRoot, { onSuccess, chapter: c, index: i }) || null;
+    cleanupGame = mod.start(gameRoot, { onSuccess, chapter: c, index: i, progress, mcpUrl: MCP_PUBLIC }) || null;
   } catch (err) {
     console.error(err);
     gameRoot.innerHTML = `<p style="padding:24px">Ce mini-jeu n'a pas pu se charger.</p>`;
   }
   document.getElementById('game-skip').onclick = onSuccess;
+}
+
+/* ---------- Défi Cyberg : Terminal MCP et vitrine secrète ---------- */
+function openTerminal() {
+  closePanel();
+  openGame('mcp', {
+    kicker: "Défi Cyberg · IA qu'à demander", event: 'Le cerveau du musée', game: 'mcp',
+    onWin: () => { unlockSecret(); showCyberWin(); },
+  });
+}
+function showCyberWin() {
+  document.getElementById('win-title').textContent = 'Vitrine secrète ouverte';
+  document.getElementById('win-text').textContent = "Votre IA a parlé au musée par le protocole MCP : la vitrine « IA qu'à demander » est ouverte dans le grand hall.";
+  const next = document.getElementById('win-next');
+  next.textContent = 'Voir la vitrine';
+  next.onclick = () => { closeGame(true); transition(() => showHall({ at: new THREE.Vector3(SECRET_POS.x + 1.6, 0, SECRET_POS.z - 2.6), yaw: 0 })); setTimeout(() => player.lookAtSmooth(new THREE.Vector3(SECRET_POS.x, 1.6, SECRET_POS.z), 2), 900); };
+  winEl.hidden = false; next.focus();
+}
+function unlockSecret() {
+  if (progress.cyberg) return;
+  progress.cyberg = true; saveProgress(progress); syncServer();
+  if (stage?.secret) stage.secret.setOpen(true);
+  if (stage?.crowd) stage.crowd.say('Aïda', 'Bravo ! Votre IA a ouvert la vitrine secrète !', 8);
+}
+// commandes envoyées par une IA via le serveur MCP
+function aiGoto(room) {
+  if (room === 0) return transition(() => showHall({}));
+  const i = room - 1;
+  if (i >= 0 && i < chapters.length && (i <= progress.reached || progress.finished)) { if (!gameEl.hidden) closeGame(false); transition(() => showWorld(i)); showToast(`🤖 Votre IA vous emmène dans la salle ${ROMAN[i]}`); }
+}
+function aiSay(name, text) {
+  const n = stage?.crowd?.say(name, text, 8);
+  showToast(n ? `🤖 ${name} : « ${text} »` : `🤖 ${name} (ailleurs dans le musée) : « ${text} »`);
+}
+function aiVitrine() {
+  const was = progress.cyberg;
+  unlockSecret();
+  if (!was) {
+    if (gameIndex === 'mcp' && winEl.hidden) { showCyberWin(); return; }
+    showToast('🤖 Votre IA a ouvert la vitrine secrète du grand hall !');
+  }
 }
 
 function closeGame(silent) {
@@ -570,7 +677,7 @@ function winGame(i) {
   else if (i === progress.reached && !progress.finished && !progress.keys) { progress.keys = 1; gotKey = true; }
   saveProgress(progress);
   renderKeys();
-  pushProgress({ ...progress, mode: 'chapter', chapter: i + 1 });
+  syncServer();
   const nextOpen = !last && doorState(i + 1) === 'open';
   document.getElementById('win-title').textContent = last ? 'Toutes les salles sont ouvertes'
     : nextOpen ? 'Défi réussi' : `Vous obtenez la clé de la salle ${ROMAN[i + 1]} 🔑`;
@@ -615,11 +722,10 @@ renderer.setAnimationLoop(() => {
 /* ---------- Démarrage ---------- */
 // Une commande du serveur MCP (outil « aller_au_chapitre ») peut piloter le site.
 startBridge({
-  goto(n) {
-    const i = n - 1;
-    if (i >= 0 && i < chapters.length && (i <= progress.reached || progress.finished)) transition(() => showWorld(i));
-  },
-  getProgress: () => progress,
+  goto: aiGoto,
+  say: aiSay,
+  vitrine: aiVitrine,
+  sync: syncServer,
 });
 
 renderKeys();

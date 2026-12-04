@@ -95,6 +95,16 @@ export const HALL_NPCS = [
       reussite: { text: 'Les implants cérébraux. Un ami a retrouvé la possibilité d\'écrire des messages tout seul. Mais je suis d\'accord avec la Dr Diallo : la sécurité doit passer avant tout.', choices: [] },
     },
   },
+  {
+    name: 'Aïda', role: "IA du musée · défi Cyberg", at: [-5.3, 8.3], still: true,
+    look: { robot: true, height: 0.98, tint: 0x9fdcff, visor: 0xff9ad8 },
+    chat: ['Branchez votre IA sur le musée !', 'IA qu\'à demander', 'Une vitrine reste fermée…'],
+    talk: {
+      start: { text: ({ progress }) => `Bonjour, je suis Aïda, le cerveau du musée. Je parle le MCP, le protocole qui relie une IA à un service. Branchez votre propre IA sur moi et demandez-lui ce que vous voulez : elle pourra vous téléporter, faire parler les visiteurs… et peut-être ouvrir la vitrine secrète, juste à côté de moi.${progress.cyberg ? ' Elle est déjà ouverte, bravo !' : ''}`, choices: [['Comment brancher mon IA ?', 'brancher'], ['Que peut faire mon IA ici ?', 'outils'], ['Ouvrir le Terminal MCP', '@terminal']] },
+      brancher: { text: ({ mcpUrl }) => `Dans Claude Desktop, Cursor, Claude Code ou tout client MCP, ajoutez un serveur HTTP à cette adresse : ${mcpUrl || "l'adresse du site suivie de /mcp"}. Les étapes exactes sont dans le Terminal MCP. Ensuite, parlez-lui normalement, par exemple : « Ouvre la vitrine secrète du musée ».`, choices: [['Que peut faire mon IA ici ?', 'outils'], ['Ouvrir le Terminal MCP', '@terminal']] },
+      outils: { text: 'Huit outils : lister les salles, raconter une salle, voir votre progression, lister et interroger les visiteurs, et trois qui agissent sur le site : vous téléporter, faire parler un visiteur, ouvrir la vitrine secrète. Le code de la vitrine est caché dans les archives de la salle II.', choices: [['Ouvrir le Terminal MCP', '@terminal']] },
+    },
+  },
 ];
 
 /* points de promenade du hall (évitent bancs, vitrines et borne) */

@@ -359,3 +359,42 @@ function furnish(g) {
   }
   return { colliders, sights };
 }
+
+/* ---------- Vitrine secrète du défi Cyberg : seule une IA branchée au serveur MCP peut l'ouvrir ---------- */
+export function createSecretVitrine() {
+  const v = new THREE.Group();
+  const stone = new THREE.MeshStandardMaterial({ color: 0x1d2433, roughness: 0.4, metalness: 0.3 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0x5ff2ff, emissive: 0x2ab8c8, emissiveIntensity: 0.8, metalness: 0.6, roughness: 0.3 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1, 1.2), stone); base.position.y = 0.5; v.add(base);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.06, 1.28), gold); cap.position.y = 1.02; v.add(cap);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.1, 1.12), new THREE.MeshStandardMaterial({ color: 0x9fdcff, roughness: 0.15, transparent: true, opacity: 0.45, depthWrite: false }));
+  glass.position.y = 1.6; glass.renderOrder = 2; v.add(glass);
+  // l'objet exposé : une puce d'IA et sa prise MCP
+  const tilt = new THREE.Group(); tilt.position.y = 1.55; tilt.rotation.x = 0.5; v.add(tilt);
+  const relic = new THREE.Group(); tilt.add(relic);
+  const chip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.42), new THREE.MeshStandardMaterial({ color: 0x111318, metalness: 0.8, roughness: 0.3 })); relic.add(chip);
+  const core = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.07, 0.2), gold); relic.add(core);
+  for (let k = 0; k < 8; k++) for (const s of [-1, 1]) {
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.1), new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 1, roughness: 0.3 }));
+    pin.position.set(-0.175 + k * 0.05, 0, s * 0.25); relic.add(pin);
+    const pin2 = pin.clone(); pin2.rotation.y = Math.PI / 2; pin2.position.set(s * 0.25, 0, -0.175 + k * 0.05); relic.add(pin2);
+  }
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.015, 8, 48), new THREE.MeshBasicMaterial({ color: 0x5ff2ff, transparent: true, opacity: 0.8 })); ring.rotation.x = Math.PI / 2; relic.add(ring);
+  const pl = plaque('IA QU’À DEMANDER', 'Vitrine secrète · défi Cyberg', '#1d4a5a'); pl.scale.setScalar(0.4); pl.position.set(0, 0.75, 0.605); v.add(pl);
+  const lock = lockSign(); lock.scale.setScalar(0.8); lock.position.set(0, 1.6, 0.57); v.add(lock);
+  const light = new THREE.PointLight(0x5ff2ff, 0, 4, 1.5); light.position.set(0, 2.4, 0.4); v.add(light);
+  let open = 0, target = 0;
+  return {
+    group: v,
+    setOpen(o, instant) { target = o ? 1 : 0; if (instant) open = target; lock.visible = !o; },
+    update(t, dt) {
+      open += (target - open) * Math.min(1, dt * 1.5);
+      glass.position.y = 1.6 + open * 1.4; glass.material.opacity = 0.45 * (1 - open);
+      glass.visible = open < 0.98;
+      tilt.position.y = 1.55 + open * (0.35 + Math.sin(t * 2) * 0.06);
+      relic.rotation.y = t * (0.3 + open * 0.9);
+      ring.scale.setScalar(1 + open * 0.4 + Math.sin(t * 3) * 0.03 * open);
+      light.intensity = open * 6;
+    },
+  };
+}

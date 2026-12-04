@@ -7,11 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "mcp": "node server/mcp-server.js",
+    "mcp": "node --env-file-if-exists=.env server/mcp-server.js",
+    "start": "npm run build && node --env-file-if-exists=.env server/mcp-server.js",
     "predev": "npm install --no-audit --no-fund --loglevel=error",
     "prebuild": "npm install --no-audit --no-fund --loglevel=error"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@dgreenheck/ez-tree": "^1.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "three": "^0.187.0",

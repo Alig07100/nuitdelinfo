@@ -39,7 +39,7 @@ export function makePerson(look = {}, rnd = Math.random) {
   const body = new THREE.Group(); root.add(body);
   body.scale.setScalar(L.height);
   const skin = L.robot ? mat(0xd8dde4, { metalness: 0.7, roughness: 0.3 }) : mat(L.skin, { roughness: 0.6 });
-  const shirt = L.robot ? mat(0xeef1f4, { metalness: 0.5, roughness: 0.25 }) : mat(L.shirt);
+  const shirt = L.robot ? mat(L.tint ?? 0xeef1f4, { metalness: 0.5, roughness: 0.25 }) : mat(L.shirt);
   const pants = L.robot ? mat(0x3a4250, { metalness: 0.6, roughness: 0.4 }) : mat(L.pants);
   const hip = 0.92;
   const legs = [-1, 1].map((s) => {
@@ -57,7 +57,7 @@ export function makePerson(look = {}, rnd = Math.random) {
   const head = new THREE.Group(); head.position.y = hip + 0.82; body.add(head);
   head.add(new THREE.Mesh(G.head, skin));
   if (L.robot) {
-    const v = new THREE.Mesh(G.visor, new THREE.MeshBasicMaterial({ color: 0x5ff2ff })); v.position.set(0, 0.02, 0.115); head.add(v);
+    const v = new THREE.Mesh(G.visor, new THREE.MeshBasicMaterial({ color: L.visor ?? 0x5ff2ff })); v.position.set(0, 0.02, 0.115); head.add(v);
   } else {
     for (const sx of [-0.045, 0.045]) { const e = new THREE.Mesh(G.eye, mat(0x1a1410, { roughness: 0.3 })); e.position.set(sx, 0.015, 0.122); head.add(e); }
     const h = new THREE.Mesh(G.hair, mat(L.hair, { roughness: 0.9 })); h.position.y = 0.012; h.rotation.x = -0.25; head.add(h);
@@ -79,17 +79,23 @@ export function makePerson(look = {}, rnd = Math.random) {
 }
 
 function bubbleSprite() {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const c = document.createElement('canvas'); c.width = 640; c.height = 180;
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  s.scale.set(2.2, 0.55, 1); s.visible = false; s.renderOrder = 10;
+  s.scale.set(2.6, 0.73, 1); s.visible = false; s.renderOrder = 10;
   s.setText = (txt) => {
-    const x = c.getContext('2d'); x.clearRect(0, 0, 512, 128);
+    const x = c.getContext('2d'); x.clearRect(0, 0, 640, 180);
     x.font = '600 30px Inter, system-ui, sans-serif';
-    const w = Math.min(500, x.measureText(txt).width + 44);
-    x.fillStyle = 'rgba(255,255,255,.94)'; x.beginPath(); x.roundRect((512 - w) / 2, 8, w, 80, 26); x.fill();
-    x.beginPath(); x.moveTo(240, 86); x.lineTo(256, 112); x.lineTo(272, 86); x.fill();
-    x.fillStyle = '#1b1d22'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, 256, 49, 470);
+    // découpe en deux lignes au plus
+    const words = String(txt).split(' '); const lines = [''];
+    for (const w of words) { const t = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + w : w; if (x.measureText(t).width > 560 && lines[lines.length - 1] && lines.length < 2) lines.push(w); else lines[lines.length - 1] = t; }
+    const w = Math.min(620, Math.max(...lines.map((l) => x.measureText(l).width)) + 48);
+    const h = 30 + lines.length * 38;
+    const top = 140 - h;
+    x.fillStyle = 'rgba(255,255,255,.95)'; x.beginPath(); x.roundRect((640 - w) / 2, top, w, h, 26); x.fill();
+    x.beginPath(); x.moveTo(304, 139); x.lineTo(320, 168); x.lineTo(336, 139); x.fill();
+    x.fillStyle = '#1b1d22'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    lines.forEach((l, k) => x.fillText(l, 320, top + 34 + k * 38, 590));
     tex.needsUpdate = true;
   };
   return s;
@@ -125,7 +131,7 @@ export function createCrowd(defs, { spots = [], lookAt = [], shadows = false, se
     p.root.position.set(start[0], y, start[1]);
     p.root.rotation.y = d.seat ? d.seat.ry : rnd() * Math.PI * 2;
     if (d.seat) { p.legs.forEach((l) => { l.rotation.x = -1.45; }); p.body.position.y = -0.42; p.arms.forEach((a) => { a.rotation.x = -0.5; }); }
-    const bubble = bubbleSprite(); bubble.position.y = p.height + 0.55; p.root.add(bubble);
+    const bubble = bubbleSprite(); bubble.position.y = p.height + 0.6; p.root.add(bubble);
     let tag = null;
     if (d.name) { tag = nameTag(d.name, d.role || ''); tag.position.y = p.height + (d.seat ? -0.1 : 0.22); p.root.add(tag); }
     group.add(p.root);
@@ -214,7 +220,14 @@ export function createCrowd(defs, { spots = [], lookAt = [], shadows = false, se
     for (const a of n.p.arms) a.rotation.x *= 1 - k;
     n.p.body.position.y *= 1 - k;
   }
-  return { group, list, update, colliders: list.map((n) => n.collider) };
+  // fait dire une phrase à un personnage (commande envoyée par une IA via le serveur MCP)
+  function say(name, text, seconds = 7) {
+    const n = list.find((x) => x.def.name === name);
+    if (!n) return null;
+    n.bubble.setText(text); n.bubble.visible = true; n.bubbleT = seconds;
+    return n;
+  }
+  return { group, list, update, say, colliders: list.map((n) => n.collider) };
 }
 
 /* ---------- Petits accessoires tenus en main ---------- */

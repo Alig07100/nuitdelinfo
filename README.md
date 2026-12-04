@@ -14,14 +14,16 @@ npm run mcp     # serveur MCP (défi Cyberg), dans un premier terminal
 npm run dev     # site, dans un second terminal → http://localhost:5173
 ```
 
-Le site fonctionne aussi sans le serveur MCP : le dernier défi passe alors en simulation locale.
+Ou tout en une commande : `npm start` (construit le site et le sert avec le serveur sur http://localhost:3333).
+
+Le site fonctionne aussi sans le serveur : les visiteurs gardent leurs dialogues écrits et le Terminal MCP passe en simulation locale.
 Un bouton jaune « Passer le mini-jeu (temporaire) » permet de sauter chaque défi pendant le développement (à retirer dans `index.html` et `src/main.js`).
 
 ## Héberger le site
 
 Le site est **statique** : `npm run build` produit un dossier `dist/` à copier sur n'importe quel hébergeur.
 Les chemins sont relatifs, il fonctionne donc à la racine d'un domaine comme dans un sous-dossier (`https://exemple.fr/portails/`).
-Sans serveur MCP, tout le parcours fonctionne et le défi 5 passe en simulation locale.
+Sans serveur, tout le parcours fonctionne (dialogues écrits, Terminal MCP en simulation). Pour les visiteurs IA et le vrai serveur MCP, hébergez plutôt avec Node : `npm start` sur la machine, avec `HOST=0.0.0.0` dans `.env`, derrière un reverse proxy HTTPS (nginx, Caddy…).
 
 ```bash
 npm install
@@ -73,54 +75,92 @@ Le site détecte la carte graphique et choisit une qualité (`Basse`, `Moyenne`,
 | 4 | 2039 | Le traducteur universel des animaux | Traducteur de poche et hologrammes d'animaux | Anneau orbital | KPS | Pingu sur les éléments HTML ; le traducteur propose deux sens pour chaque cri, on observe l'animal et sa réaction change la page |
 | 5 | 2046 | Salle en préparation | Vitrine « ? » | Vortex de 2046 | Capgemini | Casse-briques : les briques sont des morceaux de page web (en attendant l'invention n°5) |
 
-Le mini-jeu MCP (défi Cyberg) reste disponible dans `src/games/mcp/` mais n'est plus branché sur une salle.
+Le Terminal MCP (défi Cyberg, `src/games/mcp/`) s'ouvre depuis la vitrine secrète du grand hall ou en parlant à Aïda.
 
 Les inventions, textes et associations se modifient dans `src/chapters/chapters.js`. Les objets 3D disponibles sont dans `src/world/objects.js` (`iphone`, `aichip`, `mystere`, plus `imp`, `ibmpc`, `nextcube` d'une version précédente).
 
-## Serveur MCP (défi Cyberg)
+## Le cerveau du musée : serveur MCP (défi Cyberg « IA qu'à demander ») et visiteurs IA
 
-`server/mcp-server.js` expose un serveur MCP en **Streamable HTTP** sur `http://localhost:3333/mcp`.
+`server/mcp-server.js` est le cerveau du musée. Une seule commande lance tout :
+
+```bash
+cp .env.example .env      # puis collez votre clé dans .env (facultatif, voir plus bas)
+npm start                 # construit le site et le sert sur http://localhost:3333/
+```
+
+Le même serveur expose :
+- le site (dossier `dist/`) sur `http://localhost:3333/` ;
+- le **serveur MCP** en Streamable HTTP sur `http://localhost:3333/mcp` ;
+- l'API des **visiteurs IA** (`/api/npc-chat`) et la synchronisation avec le site (`/api/*`).
+
+En développement : `npm run mcp` dans un terminal et `npm run dev` dans un autre (Vite relaie `/mcp` et `/api` vers le port 3333).
+
+### Les outils MCP
 
 | Outil | Rôle |
 |---|---|
-| `lister_chapitres` | Liste les 5 chapitres et leur état |
-| `consulter_chapitre` | Raconte un chapitre débloqué ; le chapitre 5 révèle la clé du portail final |
-| `progression` | Où en est le visiteur sur le site |
-| `aller_au_chapitre` | **Agit sur le site** : fait voyager le navigateur vers un chapitre débloqué |
-| `ouvrir_portail_final` | **Agit sur le site** : ouvre le dernier portail avec la clé et termine le défi |
+| `lister_salles` | Les 5 salles : année, invention, défi, état (ouverte, clé en poche, verrouillée) |
+| `consulter_salle` | Raconte une salle ouverte ; les archives de la salle II cachent le code de la vitrine secrète |
+| `progression` | Où est le visiteur, salles ouvertes, clé en poche, vitrine ouverte ou non |
+| `lister_visiteurs` | Les personnages du musée et où les trouver |
+| `interroger_visiteur` | Ce que raconte un personnage |
+| `teleporter` | **Agit sur le site** : emmène le visiteur dans une salle ouverte (ou le hall) |
+| `faire_parler` | **Agit sur le site** : fait apparaître une bulle au-dessus d'un personnage |
+| `ouvrir_vitrine_secrete` | **Agit sur le site** : ouvre la vitrine secrète du hall avec le code, et réussit le défi |
 
-### Brancher un client
+Le défi : brancher son IA sur le musée et lui demander « Ouvre la vitrine secrète du musée ». Elle consulte les archives de la salle II, trouve le code et ouvre la vitrine en direct dans le navigateur. Dans le hall, Aïda (l'IA du musée) explique la démarche, et la vitrine ouvre un **Terminal MCP** intégré qui envoie de vraies requêtes JSON-RPC au serveur (ou une simulation locale si le site est hébergé sans serveur).
+
+### Brancher son IA
+
+Adresse du serveur : `http://localhost:3333/mcp` (ou `https://votre-domaine/mcp` une fois hébergé).
 
 Claude Code :
 
 ```bash
-claude mcp add --transport http portails http://localhost:3333/mcp
+claude mcp add --transport http musee http://localhost:3333/mcp
 ```
 
-Claude Desktop, Cursor ou tout client acceptant un serveur HTTP : ajoutez l'URL `http://localhost:3333/mcp`.
-Pour un client qui ne parle que stdio, passez par un pont :
+Cursor (`~/.cursor/mcp.json`) :
 
 ```json
-{
-  "mcpServers": {
-    "portails": { "command": "npx", "args": ["-y", "mcp-remote", "http://localhost:3333/mcp"] }
-  }
-}
+{ "mcpServers": { "musee": { "url": "http://localhost:3333/mcp" } } }
+```
+
+Claude Desktop (Paramètres → Développeur → Modifier la config, puis redémarrer ; Node.js requis) :
+
+```json
+{ "mcpServers": { "musee": { "command": "npx", "args": ["-y", "mcp-remote", "http://localhost:3333/mcp"] } } }
+```
+
+VS Code (`.vscode/mcp.json`) :
+
+```json
+{ "servers": { "musee": { "type": "http", "url": "http://localhost:3333/mcp" } } }
 ```
 
 MCP Inspector : `npx @modelcontextprotocol/inspector`, transport « Streamable HTTP », URL ci-dessus.
 
-Le mini-jeu 5 contient aussi un client MCP intégré qui envoie de vraies requêtes JSON-RPC au serveur.
+### Visiteurs IA (réponses libres)
+
+Avec une clé API Claude dans `.env` (`ANTHROPIC_API_KEY=...`, à créer sur https://console.anthropic.com/settings/keys), chaque personnage nommé répond librement à ce qu'on lui écrit, avec sa personnalité et ses souvenirs (`src/world/dialogues.js`). Les personnages utilisent les mêmes outils que le serveur MCP : ils peuvent vérifier la progression du visiteur ou le téléporter. Aïda peut en plus faire parler les autres et ouvrir la vitrine secrète si on le lui demande.
+
+- La clé reste sur le serveur, elle n'est jamais envoyée au navigateur, et `.env` n'est pas commité.
+- Modèle : `claude-opus-5-5` par défaut, effort `low` pour des réponses rapides (`NPC_MODEL`, `NPC_EFFORT` pour changer).
+- Sans clé, ou si l'API ne répond pas, les visiteurs reprennent automatiquement leurs dialogues écrits.
+- Limites : 15 messages par minute et par adresse IP, 600 par heure au total (`NPC_MAX_PER_HOUR`), messages de 300 caractères au maximum.
 
 ### Sécurité
 
-- Entrées validées par des schémas zod (numéros 1 à 5, clé au format `MCP-XXXX`), réponses d'erreur sans détails internes.
-- Clé du portail tirée au hasard au démarrage (`crypto.randomInt`), 5 essais par minute au maximum.
-- Corps de requête limité à 16 Ko, JSON invalide refusé.
-- Écoute sur `127.0.0.1` uniquement ; CORS limité aux origines du site (`ALLOWED_ORIGINS` pour en ajouter).
-- Les outils ne peuvent pas débloquer un chapitre que le visiteur n'a pas gagné.
+- Entrées validées par des schémas zod (numéros de salle, code au format `IA-XXXX`, phrases de 80 caractères sans caractères de contrôle), réponses d'erreur sans détails internes.
+- Code de la vitrine tiré au hasard au démarrage (`crypto.randomInt`), 5 essais par minute ; bulles limitées à 10 par minute.
+- Les outils ne peuvent pas ouvrir une salle que le visiteur n'a pas gagnée, et seul le serveur peut déclarer la vitrine ouverte.
+- Seule Aïda reçoit le code de la vitrine ; il est masqué dans les réponses des autres personnages.
+- Corps de requête limité à 16 Ko, JSON invalide refusé, fichiers statiques servis uniquement depuis `dist/`.
+- Écoute sur `127.0.0.1` par défaut ; CORS limité au site lui-même et à `ALLOWED_ORIGINS`.
 
-Variables : `PORT` (3333), `HOST` (127.0.0.1), `ALLOWED_ORIGINS`. Côté site, `VITE_MCP_URL` pointe vers le serveur s'il n'est pas derrière le proxy de Vite.
+Variables (`.env`) : `ANTHROPIC_API_KEY`, `PORT` (3333), `HOST` (127.0.0.1, mettez `0.0.0.0` sur un serveur), `ALLOWED_ORIGINS`, `NPC_MODEL`, `NPC_EFFORT`, `NPC_MAX_PER_HOUR`. Côté site, `VITE_MCP_URL` pointe vers le serveur s'il n'est pas sur le même domaine.
+
+Note : l'état du musée côté serveur (progression, vitrine) est partagé, ce qui convient à une démonstration ou à un visiteur à la fois.
 
 ## Ajouter ou remplacer un mini-jeu
 
@@ -150,6 +190,8 @@ Puis l'enregistrer dans `src/games/index.js` et le référencer par `game` dans 
 - `src/chapters/chapters.js` : contenu des chapitres
 - `src/games/` : mini-jeux
 - `src/bridge.js` : liaison site ↔ serveur MCP
-- `server/mcp-server.js` : serveur MCP
+- `src/mcp/core.js` : les outils MCP du musée (partagés entre le serveur et la simulation)
+- `server/mcp-server.js` : serveur MCP, API et hébergement du site
+- `server/npc-chat.js` : visiteurs IA (API Claude)
 
 Stack : Vite, three.js, SDK MCP officiel, zod.
