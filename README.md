@@ -156,7 +156,7 @@ Fournisseurs (une seule clé suffit, voir `.env.example`) :
 
 | Fournisseur | Prix | Ce qu'il faut mettre dans `.env` |
 |---|---|---|
-| Google Gemini | Gratuit (limites par minute et par jour) | `GEMINI_API_KEY=...` (clé sur https://aistudio.google.com/apikey) |
+| Google Gemini | Gratuit (limites par minute et par jour) | `GEMINI_API_KEY=...` (clé sur https://aistudio.google.com/apikey, au format `AQ.…` ou `AIza…`) |
 | Groq | Gratuit (limites plus serrées) | `GROQ_API_KEY=...` (clé sur https://console.groq.com/keys) |
 | Ollama | Gratuit, sur l'ordinateur, sans Internet | `NPC_PROVIDER=ollama` (après `ollama pull qwen3`) |
 | API Claude | Payant | `ANTHROPIC_API_KEY=...` |
@@ -178,6 +178,8 @@ Au démarrage, le serveur vérifie la clé avec un court message d'essai et l'é
 | `[.env] Pas de fichier .env` | Copiez `.env.example` en `.env` à la racine du projet. |
 | `[.env] Le fichier s'appelle « .env.txt »` | Le Bloc-notes a ajouté `.txt` : renommez le fichier en `.env`. |
 | `✗ clé refusée par Google Gemini` | Recopiez la clé en entier, sans espace ni guillemet, ou créez-en une nouvelle. |
+| `GEMINI_API_KEY semble incomplète` | AI Studio n'affiche qu'un extrait de la clé dans la liste : ouvrez-la et cliquez sur « Copier ». |
+| `acceptée par l’API native` | Rien à faire : certaines clés `AQ.` sont refusées par l'API compatible OpenAI, le serveur passe alors tout seul par l'API Gemini native. |
 | `limite gratuite atteinte` | Attendez une minute (ou le lendemain pour la limite par jour). |
 | `n'a pas de quota gratuit` / `modèle … introuvable` | Laissez `NPC_MODEL` vide pour un choix automatique. |
 | `Le port 3333 est déjà utilisé` | Un autre serveur du musée tourne déjà : fermez l'autre terminal. |

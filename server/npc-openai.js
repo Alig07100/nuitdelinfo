@@ -13,7 +13,9 @@
 //  - les modèles Gemini « réfléchissent » avant de répondre et ces jetons comptent dans max_tokens :
 //    avec une limite trop basse, la réponse arrive vide. On demande donc reasoning_effort « low »
 //    et on laisse une marge de jetons ;
-//  - une clé invalide renvoie 400 (pas 401) et le corps d'erreur peut être un tableau.
+//  - une clé invalide renvoie 400 (pas 401) et le corps d'erreur peut être un tableau ;
+//  - les clés AI Studio peuvent commencer par « AIza » ou par « AQ. » (nouveau format) : aucun préfixe n'est exigé.
+//    Si l'API compatible OpenAI refuse la clé, on bascule sur l'API Gemini native (x-goog-api-key).
 
 const PRESETS = {
   gemini: {
@@ -54,6 +56,7 @@ export function pickProvider() {
   if (!pre) { console.warn(`[PNJ IA] ✗ NPC_PROVIDER inconnu : « ${kind} » (valeurs possibles : gemini, groq, ollama, claude).`); return null; }
   const key = pre.keyVar ? String(env[pre.keyVar] || '').trim() : 'ollama';
   if (!key) { console.warn(`[PNJ IA] ✗ ${pre.keyVar} est vide dans .env. Créez une clé sur ${pre.keyUrl}`); return null; }
+  if (pre.keyVar && (/[…*\s]|\.\.\./.test(key) || key.length < 30)) console.warn(`[PNJ IA] ⚠ ${pre.keyVar} semble incomplète (${key.length} caractères). Dans AI Studio, la liste n'affiche qu'un extrait : ouvrez la clé et utilisez « Copier » pour avoir la clé entière.`);
   const base = env.NPC_BASE_URL || pre.base || `${(env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, '')}/v1`;
   const p = { kind, pre, base: base.replace(/\/$/, ''), key, model: (env.NPC_MODEL || pre.prefer[0]).trim(), ok: null, problem: '' };
   p.ready = check(p, !env.NPC_MODEL);
@@ -99,9 +102,7 @@ class ProviderError extends Error {
 async function check(p, auto) {
   const tag = `[PNJ IA] ${p.pre.label}`;
   try {
-    const r = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${p.key}` }, signal: AbortSignal.timeout(10_000) });
-    if (!r.ok) throw new ProviderError(p, r.status, await readError(r));
-    const ids = ((await r.json()).data || []).map((m) => String(m.id).replace(/^models\//, ''));
+    const ids = await listModels(p);
     if (auto) {
       const found = p.pre.prefer.find((m) => ids.includes(m))
         || (p.kind === 'ollama' ? ids.find((id) => p.pre.prefer.some((m) => id.startsWith(m))) || ids[0]
@@ -114,7 +115,7 @@ async function check(p, auto) {
     const res = await complete(p, { messages: [{ role: 'user', content: 'Réponds seulement : OK' }], max_tokens: 400 });
     const text = res.choices?.[0]?.message?.content;
     p.ok = true; p.problem = '';
-    console.log(`${tag} : ✓ prêt avec le modèle ${p.model}${text ? '' : ' (réponse d’essai vide, à surveiller)'}`);
+    console.log(`${tag} : ✓ prêt avec le modèle ${p.model}${p.native ? ' (API Gemini native)' : ''}${text ? '' : ' (réponse d’essai vide, à surveiller)'}`);
   } catch (e) {
     p.ok = false; p.auth = e instanceof ProviderError && e.auth;
     p.problem = e instanceof ProviderError ? e.hint : e.name === 'TimeoutError' ? 'pas de réponse (connexion Internet ou pare-feu ?)' : e.cause?.code === 'ECONNREFUSED' && p.kind === 'ollama' ? "Ollama n'est pas lancé sur cet ordinateur (ouvrez l'application Ollama)" : e.message;
@@ -123,7 +124,63 @@ async function check(p, auto) {
   }
 }
 
+// liste des modèles ; pour Gemini, si la clé est refusée par l'API compatible OpenAI
+// (cas signalé avec certaines clés « AQ. »), on essaie l'API Gemini native avec la même clé
+async function listModels(p) {
+  if (p.native) return nativeModels(p);
+  const r = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${p.key}` }, signal: AbortSignal.timeout(10_000) });
+  if (r.ok) return ((await r.json()).data || []).map((m) => String(m.id).replace(/^models\//, ''));
+  const err = new ProviderError(p, r.status, await readError(r));
+  if (p.kind === 'gemini' && err.auth) {
+    try { const ids = await nativeModels(p); p.native = true; console.log('[PNJ IA] Google Gemini : clé refusée en mode compatible OpenAI mais acceptée par l’API native, on utilise celle-ci.'); return ids; } catch { /* même refus : on garde la première erreur */ }
+  }
+  throw err;
+}
+
+const NATIVE = (process.env.GEMINI_NATIVE_URL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
+async function nativeModels(p) {
+  const r = await fetch(`${NATIVE}/models?pageSize=1000`, { headers: { 'x-goog-api-key': p.key }, signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) throw new ProviderError(p, r.status, await readError(r));
+  return ((await r.json()).models || []).filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent')).map((m) => String(m.name).replace(/^models\//, ''));
+}
+
+// traduit une requête Chat Completions en requête Gemini native (generateContent), et la réponse en retour
+async function nativeComplete(p, body, effort) {
+  const names = {}; const contents = []; let system = '';
+  const push = (role, part) => { const last = contents.at(-1); if (last?.role === role) last.parts.push(part); else contents.push({ role, parts: [part] }); };
+  for (const m of body.messages) {
+    if (m.role === 'system') system += (system ? '\n\n' : '') + m.content;
+    else if (m.role === 'user') push('user', { text: m.content });
+    else if (m.role === 'assistant') {
+      if (m.content) push('model', { text: m.content });
+      for (const c of m.tool_calls || []) { names[c.id] = c.function.name; push('model', c._part || { functionCall: { name: c.function.name, args: JSON.parse(c.function.arguments || '{}') } }); }
+    } else if (m.role === 'tool') push('user', { functionResponse: { name: names[m.tool_call_id] || 'outil', response: { result: m.content } } });
+  }
+  const req = {
+    contents,
+    ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+    ...(body.tools?.length ? { tools: [{ functionDeclarations: body.tools.map((t) => ({ name: t.function.name, description: t.function.description, parametersJsonSchema: t.function.parameters })) }], toolConfig: { functionCallingConfig: { mode: body.tool_choice === 'none' ? 'NONE' : 'AUTO' } } } : {}),
+    generationConfig: { maxOutputTokens: body.max_tokens, ...(body.temperature != null ? { temperature: body.temperature } : {}), ...(effort ? { thinkingConfig: { thinkingLevel: effort } } : {}) },
+  };
+  const r = await fetch(`${NATIVE}/models/${encodeURIComponent(p.model)}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(40_000),
+  });
+  if (!r.ok) return { error: { status: r.status, detail: await readError(r) } };
+  const cand = (await r.json()).candidates?.[0] || {};
+  const parts = cand.content?.parts || [];
+  const text = parts.filter((x) => x.text && !x.thought).map((x) => x.text).join('').trim();
+  const calls = parts.filter((x) => x.functionCall).map((x, i) => ({ id: `appel_${Date.now()}_${i}`, type: 'function', function: { name: x.functionCall.name, arguments: JSON.stringify(x.functionCall.args || {}) }, _part: x }));
+  return { choices: [{ message: { role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) }, finish_reason: cand.finishReason === 'MAX_TOKENS' ? 'length' : calls.length ? 'tool_calls' : 'stop' }] };
+}
+
 async function complete(p, body) {
+  if (p.native) {
+    const effort = p.noEffort ? null : p.pre.effort(p.model);
+    const res = await nativeComplete(p, body, effort);
+    if (!res.error) return res;
+    if (res.error.status === 400 && effort && /thinking|reasoning/i.test(res.error.detail)) { p.noEffort = true; return complete(p, body); }
+    throw new ProviderError(p, res.error.status, res.error.detail);
+  }
   const effort = p.noEffort ? null : p.pre.effort(p.model);
   const payload = { model: p.model, ...body, ...(effort ? { reasoning_effort: effort } : {}) };
   const r = await fetch(`${p.base}/chat/completions`, {
