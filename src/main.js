@@ -7,6 +7,8 @@ import { chapters } from './chapters/chapters.js';
 import { createPortal } from './world/portals.js';
 import { createObject } from './world/objects.js';
 import { createEnvironment, eras, TREE_SPOTS } from './world/environment.js';
+import { createCrowd } from './world/npcs.js';
+import { HALL_NPCS, HALL_SPOTS, EXT_NPCS, EXT_SPOTS, WORLD_NPCS, WORLD_SPOTS, AMBIENT_CHAT } from './world/dialogues.js';
 import { createHall, createDoorFrame, DOOR_ANGLES, HALL_R } from './world/hall.js';
 import { createWorld } from './worlds/index.js';
 import { loadSky } from './world/assets.js';
@@ -174,8 +176,10 @@ promptEl.addEventListener('click', () => player.onAct());
 
 /* ---------- Panneau (histoire, borne des défis, fin) ---------- */
 let panel = null;
-function openPanel(html, wire) {
+let panelClose = null;
+function openPanel(html, wire, onClose) {
   closePanel();
+  panelClose = onClose || null;
   player.enabled = false;
   panel = document.createElement('section');
   panel.className = 'panel';
@@ -184,11 +188,12 @@ function openPanel(html, wire) {
   ui.append(panel);
   panel.querySelector('.panel-x').onclick = () => closePanel(true);
   wire?.(panel);
-  panel.querySelector('.cta, button')?.focus({ preventScroll: true }); panel.querySelector('.panel-card').scrollTop = 0;
+  panel.querySelector('.cta, .q, button')?.focus({ preventScroll: true }); panel.querySelector('.panel-card').scrollTop = 0;
 }
 function closePanel(resume) {
   if (!panel) return;
   panel.remove(); panel = null;
+  const f = panelClose; panelClose = null; f?.();
   if (resume) player.enabled = true;
 }
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panel) closePanel(true); });
@@ -202,6 +207,42 @@ function storyPanel(i) {
     <div class="panel-actions"><button type="button" class="cta" data-play>🎮 Relever le défi · ${c.challenge}</button></div>`,
   (p) => { p.querySelector('[data-play]').onclick = () => { closePanel(); openGame(i); }; });
 }
+/* ---------- Conversation avec un visiteur ---------- */
+const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+function talkPanel(n) {
+  const d = n.def;
+  n.talking = true;
+  const ctx = { progress, chapters, roman: ROMAN, next: Math.max(0, guideDoor()) };
+  const render = (id) => {
+    const node = d.talk[id];
+    const text = typeof node.text === 'function' ? node.text(ctx) : node.text;
+    const choices = [...node.choices, ['Au revoir', null]];
+    openPanel(`
+      <p class="kicker">${esc(d.role || 'Visiteur')}</p>
+      <h2>${esc(d.name)}</h2>
+      <p class="talk-text" aria-live="polite">${esc(text)}</p>
+      <div class="talk-choices">${choices.map(([label], k) => `<button type="button" class="${k === choices.length - 1 ? 'bye' : 'q'}" data-c="${k}"><kbd>${k + 1}</kbd> ${esc(label)}</button>`).join('')}</div>`,
+    (p) => {
+      p.querySelectorAll('[data-c]').forEach((b) => { b.onclick = () => { const nx = choices[Number(b.dataset.c)][1]; if (nx) render(nx); else closePanel(true); }; });
+      p.onkeydown = (e) => { const k = Number(e.key); if (k >= 1 && k <= choices.length) { e.preventDefault(); p.querySelector(`[data-c="${k - 1}"]`).click(); } };
+      p.tabIndex = -1;
+    }, () => { n.talking = false; });
+    n.talking = true;
+  };
+  render('start');
+}
+function addCrowd(group, world, interact, defs, opts) {
+  const crowd = createCrowd(defs, { shadows: Q.s.shadows && Q.name === 'haute', seed: 7, obstacles: world.colliders, ...opts });
+  group.add(crowd.group);
+  world.colliders.push(...crowd.colliders);
+  for (const n of crowd.list) {
+    if (!n.def.talk) continue;
+    interact.push({ pos: n.pos, r: 2.2, label: () => `Parler à ${n.def.name}`, act: () => talkPanel(n) });
+  }
+  return crowd;
+}
+const extraVisitors = (base) => Math.round(base * (Q.name === 'basse' ? 0.4 : Q.name === 'moyenne' ? 0.7 : 1));
+
 function kioskPanel() {
   openPanel(`
     <p class="kicker">Borne des défis</p>
@@ -239,7 +280,8 @@ function kiosk() {
 }
 
 /* ---------- Le hall ---------- */
-const HALL_POS_EXT = new THREE.Vector3(0, 0.77, -11);  // le hall derrière la façade, vu de dehors
+const HALL_POS_EXT = new THREE.Vector3(0, 0.77, -(HALL_R + 2));  // le hall derrière la façade, vu de dehors
+const KIOSK_HALL = new THREE.Vector3(7.4, 0, 9.2);
 const HALL_EXPOSURE = 0.9, HALL_ENV = 0.2;
 function doorState(d) {
   if (progress.finished || d <= progress.reached) return 'open';
@@ -302,12 +344,13 @@ function showExterior({ from = 'start' } = {}) {
       { minX: 6.5, maxX: 11.6, minZ: 3.4, maxZ: 3.9 }, { minX: -11.6, maxX: -6.5, minZ: 3.4, maxZ: 3.9 },
       ...[-7.8, -5.2, -2.6, 2.6, 5.2, 7.8].map((x) => ({ x, z: 2.7, r: 0.55 })),
       { x: 3.2, z: 13, r: 0.5 },
+      ...hall.colliders.map((c) => ({ ...c, x: c.x + HALL_POS_EXT.x, z: c.z + HALL_POS_EXT.z })),
       ...TREE_SPOTS.map(([x, z]) => ({ x, z, r: 0.6 })),
     ],
     constrain(p) {
       if (p.z < 0.5 && p.z > -2.2) p.x = Math.max(-1.85, Math.min(1.85, p.x)); // vestibule
       if (p.z <= -1.6 && p.z > -2.6) p.x = Math.max(-1.0, Math.min(1.0, p.x));  // porte du hall
-      if (p.z <= -2.6) { const dx = p.x, dz = p.z - HZ, d = Math.hypot(dx, dz); if (d > 8.3) { p.x = dx * 8.3 / d; p.z = HZ + dz * 8.3 / d; } }
+      if (p.z <= -2.6) { const dx = p.x, dz = p.z - HZ, d = Math.hypot(dx, dz); if (d > HALL_R - 0.7) { p.x = dx * (HALL_R - 0.7) / d; p.z = HZ + dz * (HALL_R - 0.7) / d; } }
       p.x = Math.max(-45, Math.min(45, p.x)); p.z = Math.min(45, p.z);
       if (p.z < 0.5 && Math.abs(p.x) > 11.6) p.z = 0.5;
     },
@@ -319,11 +362,12 @@ function showExterior({ from = 'start' } = {}) {
     },
   };
   if (from === 'hall') player.place(0, 0.77, -0.5, Math.PI); else player.place(0, 0, 24, 0);
+  const interact = [{ pos: new THREE.Vector3(3.2, 0, 13), r: 2.4, label: () => 'Ouvrir la borne des défis', act: kioskPanel }];
+  const crowd = addCrowd(group, world, interact, EXT_NPCS, { spots: EXT_SPOTS, lookAt: [new THREE.Vector3(0, 0, 0)], extra: extraVisitors(6), extraChat: AMBIENT_CHAT });
   swapStage({
-    mode: 'exterior', index: 0, group, world, rebuild: () => showExterior({ from }),
-    interact: [{ pos: new THREE.Vector3(3.2, 0, 13), r: 2.4, label: () => 'Ouvrir la borne des défis', act: kioskPanel }],
-    update(t) {
-      env.update(t); hall.updateGuide(t);
+    mode: 'exterior', index: 0, group, world, rebuild: () => showExterior({ from }), interact,
+    update(t, dt) {
+      env.update(t); hall.updateGuide(t); crowd.update(t, dt, player.pos);
       // on éclaire le hall à mesure qu'on s'en approche
       const inK = THREE.MathUtils.clamp((0.5 - player.pos.z) / 3, 0, 1);
       hall.setLight(0.25 + 0.75 * inK);
@@ -351,7 +395,7 @@ function showHall({ at = null, yaw = 0, arrive = false, door = -1, finale = fals
   const group = new THREE.Group();
   const hall = createHall(chapters, ROMAN);
   group.add(hall.group);
-  const k = kiosk(); k.position.set(5.2, 0, 4.2); k.rotation.y = -2.2; group.add(k);
+  const k = kiosk(); k.position.copy(KIOSK_HALL); k.rotation.y = -2.4; group.add(k);
   group.updateMatrixWorld(true);
   applyLocks(hall);
   hall.setGuide(guideDoor());
@@ -362,12 +406,12 @@ function showHall({ at = null, yaw = 0, arrive = false, door = -1, finale = fals
     const d = hall.doors[door]; const p = d.root.localToWorld(new THREE.Vector3(0, 0, 2.4));
     player.place(p.x, 0, p.z, Math.atan2(p.x, p.z));
     d.setOpen(1); d.setTarget(0);
-  } else player.place(0, 0, 7, 0);
+  } else player.place(0, 0, HALL_R - 2.5, 0);
   if (arrive || door >= 0) { const gd = guideDoor(); if (gd >= 0) player.lookAtSmooth(doorLook(hall.doors[gd], look), arrive ? 1.4 : 2); }
   const pil = [-70, -42, -14, 14, 42, 70, -100, 100, -135, 135].map((d) => THREE.MathUtils.degToRad(d)).map((a) => ({ x: Math.sin(a) * (HALL_R - 0.35), z: -Math.cos(a) * (HALL_R - 0.35), r: 0.4 }));
   const world = {
-    colliders: [...pil, { x: 5.2, z: 4.2, r: 0.5 }, { minX: -6.6, maxX: -4.4, minZ: 3.2, maxZ: 4.4 }, { minX: 4.4, maxX: 6.6, minZ: 3.2, maxZ: 4.4 }],
-    constrain(p) { const d = Math.hypot(p.x, p.z); if (d > 8.3) { p.x *= 8.3 / d; p.z *= 8.3 / d; } },
+    colliders: [...pil, { x: KIOSK_HALL.x, z: KIOSK_HALL.z, r: 0.5 }, ...hall.colliders],
+    constrain(p) { const d = Math.hypot(p.x, p.z), m = HALL_R - 0.7; if (d > m) { p.x *= m / d; p.z *= m / d; } },
   };
   const interact = hall.doors.map((d) => ({
     pos: d.root.localToWorld(new THREE.Vector3(0, 0, 1.2)), r: 2.8,
@@ -389,12 +433,14 @@ function showHall({ at = null, yaw = 0, arrive = false, door = -1, finale = fals
       setTimeout(() => { busy = false; transition(() => showWorld(d.index)); }, 900);
     },
   }));
-  interact.push({ pos: new THREE.Vector3(0, 0, 8.4), r: 2.2, label: () => 'Sortir du musée', act: () => transition(() => showExterior({ from: 'hall' })) });
-  interact.push({ pos: new THREE.Vector3(5.2, 0, 4.2), r: 2.2, label: () => 'Ouvrir la borne des défis', act: kioskPanel });
+  interact.push({ pos: new THREE.Vector3(0, 0, HALL_R - 0.6), r: 2.2, label: () => 'Sortir du musée', act: () => transition(() => showExterior({ from: 'hall' })) });
+  interact.push({ pos: KIOSK_HALL.clone(), r: 2.2, label: () => 'Ouvrir la borne des défis', act: kioskPanel });
+  const sights = [...hall.sights, ...hall.doors.map((d) => d.root.position)];
+  const crowd = addCrowd(group, world, interact, HALL_NPCS, { spots: HALL_SPOTS, lookAt: sights, extra: extraVisitors(10), extraChat: AMBIENT_CHAT });
   swapStage({
     mode: 'hall', index: Math.max(0, guideDoor()), group, world, interact,
     rebuild: () => showHall({}),
-    update(t, dt) { hall.doors.forEach((d) => d.update(dt)); hall.updateGuide(t); },
+    update(t, dt) { hall.doors.forEach((d) => d.update(dt)); hall.updateGuide(t); crowd.update(t, dt, player.pos); },
   });
   if (finale) finalePanel();
 }
@@ -432,16 +478,19 @@ function showWorld(i) {
   w.colliders.push({ minX: -2.1, maxX: -1.2, minZ: 13.5, maxZ: 14.5 }, { minX: 1.2, maxX: 2.1, minZ: 13.5, maxZ: 14.5 }, { x: 0, z: 0, r: 1.1 });
   player.place(0, 0, 9.5, 0);
   const skyMesh = group.children.find((o) => o.material?.isShaderMaterial);
+  const interact = [
+    { pos: new THREE.Vector3(0, 0, 0), r: 3.6, label: () => `Découvrir « ${c.event} » et relever le défi`, act: () => storyPanel(i) },
+    { pos: new THREE.Vector3(0, 0, 14), r: 2.6, label: () => 'Retour au grand hall', act: () => transition(() => showHall({ door: i })) },
+  ];
+  const crowd = addCrowd(group, w, interact, WORLD_NPCS[i] || [], { spots: WORLD_SPOTS, lookAt: [new THREE.Vector3(0, 0, 0)], extra: extraVisitors(5), extraChat: ['Incroyable !', `On se croirait en ${c.year}`, 'Regarde le piédestal !', 'Tu as relevé le défi ?'], seed: 11 + i });
   swapStage({
     mode: 'world', index: i, group, world: w, rebuild: () => showWorld(i),
-    interact: [
-      { pos: new THREE.Vector3(0, 0, 0), r: 3.6, label: () => `Découvrir « ${c.event} » et relever le défi`, act: () => storyPanel(i) },
-      { pos: new THREE.Vector3(0, 0, 14), r: 2.6, label: () => 'Retour au grand hall', act: () => transition(() => showHall({ door: i })) },
-    ],
+    interact,
     update(t, dt) {
       spin.rotation.y += dt * 0.5; obj.update(t);
       halo.material.opacity = 0.5 + Math.sin(t * 2.5) * 0.3;
       w.up.forEach((f) => f(t, dt));
+      crowd.update(t, dt, player.pos);
       w.sun?.follow?.(player.pos);
       skyMesh?.position.copy(camera.position);
     },

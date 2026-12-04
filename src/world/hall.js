@@ -3,7 +3,7 @@ import { texture } from './assets.js';
 
 // Grand hall circulaire du musée. L'entrée (venant de l'extérieur) est au sud (+z),
 // les 5 portes de salles sont réparties sur l'arc nord, de la plus ancienne à la plus futuriste.
-export const HALL_R = 9;
+export const HALL_R = 14;
 export const DOOR_ANGLES = [-56, -28, 0, 28, 56].map((d) => THREE.MathUtils.degToRad(d));
 const DW = 2.4, DH = 3.4;     // ouverture d'une porte
 const FRAME_W = 4.2, WALL_H = 7;
@@ -157,11 +157,11 @@ function lockSign() {
 export function createHall(chapters, roman, { entranceOpen = false } = {}) {
   const g = new THREE.Group();
   // sol en marbre et rosace centrale
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(HALL_R + 0.5, 64), new THREE.MeshStandardMaterial({
-    map: texture('FloorsCheckerboard_S_Diffuse.jpg', { repeat: [6, 6] }), normalMap: texture('FloorsCheckerboard_S_Normal.jpg', { repeat: [6, 6], srgb: false }), roughness: 0.15, color: 0xf2ece0,
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(HALL_R + 0.5, 96), new THREE.MeshStandardMaterial({
+    map: texture('FloorsCheckerboard_S_Diffuse.jpg', { repeat: [9, 9] }), normalMap: texture('FloorsCheckerboard_S_Normal.jpg', { repeat: [9, 9], srgb: false }), roughness: 0.15, color: 0xf2ece0,
   }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; floor.receiveShadow = true; g.add(floor);
-  const rosette = new THREE.Mesh(new THREE.CircleGeometry(2.6, 64), new THREE.MeshStandardMaterial({
+  const rosette = new THREE.Mesh(new THREE.CircleGeometry(3.4, 64), new THREE.MeshStandardMaterial({
     roughness: 0.2, metalness: 0.3,
     map: canvasTex(1024, 1024, (x, w) => {
       x.fillStyle = '#1d2a3a'; x.beginPath(); x.arc(512, 512, 510, 0, Math.PI * 2); x.fill();
@@ -180,8 +180,8 @@ export function createHall(chapters, roman, { entranceOpen = false } = {}) {
   // murs circulaires, avec des trous pour l'entrée (sud) et les 5 portes (nord)
   const wallMat = new THREE.MeshStandardMaterial({ color: 0xe9e0cc, roughness: 0.85 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xc9b48a, roughness: 0.5, metalness: 0.2 });
-  const SEG = 96;
-  const gaps = [...DOOR_ANGLES.map((a) => ({ a, half: 0.185 })), { a: Math.PI, half: 0.185 }];
+  const SEG = 144, GAP = 1.665 / HALL_R;
+  const gaps = [...DOOR_ANGLES.map((a) => ({ a, half: GAP })), { a: Math.PI, half: GAP }];
   for (let k = 0; k < SEG; k++) {
     const a = (k / SEG) * Math.PI * 2 - Math.PI;
     const near = gaps.some(({ a: ga, half }) => Math.abs(Math.atan2(Math.sin(a - ga), Math.cos(a - ga))) < half);
@@ -204,25 +204,27 @@ export function createHall(chapters, roman, { entranceOpen = false } = {}) {
     p.position.set(Math.sin(a) * (HALL_R - 0.35), (WALL_H - 0.4) / 2, -Math.cos(a) * (HALL_R - 0.35)); p.castShadow = true; g.add(p);
   }
   // coupole à caissons et oculus
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(HALL_R + 0.2, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(HALL_R + 0.2, 64, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({
     side: THREE.BackSide, roughness: 0.9,
-    map: canvasTex(1024, 512, (x, w, h) => { x.fillStyle = '#efe6d2'; x.fillRect(0, 0, w, h); for (let r = 0; r < 6; r++) for (let c = 0; c < 24; c++) { x.fillStyle = 'rgba(150,125,85,.25)'; x.fillRect(c * (w / 24) + 6, r * (h / 6) + 6, w / 24 - 12, h / 6 - 12); x.strokeStyle = 'rgba(201,164,74,.5)'; x.strokeRect(c * (w / 24) + 6, r * (h / 6) + 6, w / 24 - 12, h / 6 - 12); } }),
+    map: canvasTex(1024, 512, (x, w, h) => { x.fillStyle = '#efe6d2'; x.fillRect(0, 0, w, h); for (let r = 0; r < 7; r++) for (let c = 0; c < 32; c++) { x.fillStyle = 'rgba(150,125,85,.25)'; x.fillRect(c * (w / 32) + 5, r * (h / 7) + 5, w / 32 - 10, h / 7 - 10); x.strokeStyle = 'rgba(201,164,74,.5)'; x.strokeRect(c * (w / 32) + 5, r * (h / 7) + 5, w / 32 - 10, h / 7 - 10); } }),
   }));
   dome.scale.y = 0.45; dome.position.y = WALL_H; g.add(dome);
-  const oculus = new THREE.Mesh(new THREE.CircleGeometry(1.4, 48), new THREE.MeshBasicMaterial({ color: 0xdff0ff }));
+  // enveloppe extérieure de la rotonde (faces avant seulement : invisible depuis l'intérieur)
+  const shellMat = new THREE.MeshStandardMaterial({ color: 0xd9cfbb, roughness: 0.85 });
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(HALL_R + 0.2, HALL_R + 0.2, WALL_H + 1.2, 96, 1, true, GAP, Math.PI * 2 - 2 * GAP), shellMat);
+  drum.position.y = (WALL_H + 1.2) / 2 - 0.9; g.add(drum);
+  const roofDome = new THREE.Mesh(new THREE.SphereGeometry(HALL_R + 0.5, 64, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6f8a86, roughness: 0.55, metalness: 0.4 }));
+  roofDome.scale.y = 0.45; roofDome.position.y = WALL_H + 0.25; g.add(roofDome);
+  const oculus = new THREE.Mesh(new THREE.CircleGeometry(2.2, 48), new THREE.MeshBasicMaterial({ color: 0xdff0ff }));
   oculus.rotation.x = Math.PI / 2; oculus.position.y = WALL_H + (HALL_R + 0.2) * 0.45 - 0.05; g.add(oculus);
 
-  // bancs
-  const bench = new THREE.MeshStandardMaterial({ color: 0x3a2a1e, roughness: 0.5 });
-  for (const s of [-1, 1]) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(2, 0.12, 0.6), bench); b.position.set(s * 5.5, 0.45, 3.8); b.rotation.y = s * 0.6; g.add(b);
-    for (const dx of [-0.8, 0.8]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.5), bench); l.position.set(dx, -0.22, 0); b.add(l); }
-  }
+  const furniture = furnish(g);
 
   // éclairage
   const hemi = new THREE.HemisphereLight(0xfff4e0, 0x5a4a38, 0.55); g.add(hemi);
-  const sky = new THREE.PointLight(0xeaf4ff, 18, 14, 1.2); sky.position.set(0, WALL_H + 2, 0); g.add(sky);
+  const sky = new THREE.PointLight(0xeaf4ff, 34, 24, 1.1); sky.position.set(0, WALL_H + 2, 0); g.add(sky);
   const lights = [hemi, sky];
+  for (const a of [-2.2, 2.2, Math.PI]) { const l = new THREE.PointLight(0xffe2b8, 9, 12, 1.4); l.position.set(Math.sin(a) * 8, 5.5, -Math.cos(a) * 8); g.add(l); lights.push(l); }
 
   // entrée principale (côté extérieur), mêmes portes en bois que la salle I
   const entrance = new THREE.Group();
@@ -290,5 +292,70 @@ export function createHall(chapters, roman, { entranceOpen = false } = {}) {
     halo.material.color.setHSL(0.11, 1, 0.55 + p * 0.2);
     haloLight.intensity = 3 + p * 5;
   }
-  return { group: g, doors, setLight, setGuide, updateGuide };
+  return { group: g, doors, setLight, setGuide, updateGuide, colliders: furniture.colliders, sights: furniture.sights };
+}
+
+/* ---------- Mobilier du grand hall : vitrines d'objets d'avant 2006, bancs, plantes ---------- */
+function relic(kind) {
+  const g = new THREE.Group();
+  const m = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, ...o });
+  if (kind === 'disquette') {
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.03), m(0x2b4a8a)));
+    const sl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.035), m(0xc9ccd2, { metalness: 0.9, roughness: 0.3 })); sl.position.y = 0.12; g.add(sl);
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.034), m(0xf2efe6)); lb.position.y = -0.08; g.add(lb);
+  } else if (kind === 'cassette') {
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.27, 0.05), m(0x1c1c1c)));
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.052), m(0xe8b24a)); lb.position.y = 0.04; g.add(lb);
+    for (const x of [-0.09, 0.09]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.056, 12), m(0xf2f2f2)); r.rotation.x = Math.PI / 2; r.position.set(x, -0.05, 0); g.add(r); }
+  } else if (kind === 'cd') {
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.01, 48), m(0xdfe6ee, { metalness: 1, roughness: 0.12 })); d.rotation.x = Math.PI / 2; g.add(d);
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.012, 16), m(0x222222)); h.rotation.x = Math.PI / 2; g.add(h);
+  } else {
+    // téléphone à clapet
+    const a = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.03), m(0x8a8f98, { metalness: 0.7, roughness: 0.3 })); a.position.y = -0.1; g.add(a);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.03), m(0x8a8f98, { metalness: 0.7, roughness: 0.3 })); b.position.set(0, 0.1, -0.06); b.rotation.x = -0.5; g.add(b);
+    const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.12), new THREE.MeshBasicMaterial({ color: 0x8fd0ff })); sc.position.set(0, 0.11, -0.04); sc.rotation.x = -0.5; g.add(sc);
+  }
+  return g;
+}
+function furnish(g) {
+  const colliders = [], sights = [];
+  const stone = new THREE.MeshStandardMaterial({ color: 0xf0e8d8, roughness: 0.55 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, transmission: 0, transparent: true, opacity: 0.18, metalness: 0, depthWrite: false });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x3a2a1e, roughness: 0.5 });
+  const R = HALL_R;
+  // vitrines entre les pilastres de la moitié sud
+  const relics = [['disquette', 'Disquette', '1971 – 2010'], ['cassette', 'Cassette audio', '1963 – 2000'], ['cd', 'Disque compact', '1982'], ['clapet', 'Téléphone à clapet', '1996']];
+  [-118, 118, -153, 153].forEach((deg, k) => {
+    const a = THREE.MathUtils.degToRad(deg), r = R - 2.2;
+    const x = Math.sin(a) * r, z = -Math.cos(a) * r;
+    const v = new THREE.Group(); v.position.set(x, 0, z); v.rotation.y = -a + Math.PI; g.add(v);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), stone); base.position.y = 0.5; v.add(base);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.06, 1.08), new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.8, roughness: 0.3 })); cap.position.y = 1.02; v.add(cap);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.8, 0.94), glass); box.position.y = 1.45; box.renderOrder = 2; v.add(box);
+    const o = relic(relics[k][0]); o.position.y = 1.35; o.rotation.x = -0.2; v.add(o);
+    const pl = plaque(relics[k][1].toUpperCase(), relics[k][2], '#4a3a24'); pl.scale.setScalar(0.34); pl.position.set(0, 0.8, 0.505); v.add(pl);
+    const spot = new THREE.PointLight(0xfff0d0, 2.5, 3, 1.6); spot.position.set(0, 2.3, 0); v.add(spot);
+    colliders.push({ x, z, r: 0.85 }); sights.push(new THREE.Vector3(x, 0, z));
+  });
+  // bancs tournés vers les portes
+  for (const [x, z, ry] of [[-6.5, 3.2, 0.55], [6.5, 3.2, -0.55], [-3.2, 6.2, 0.2], [3.2, 6.2, -0.2]]) {
+    const b = new THREE.Group(); b.position.set(x, 0, z); b.rotation.y = ry; g.add(b);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(2, 0.12, 0.6), wood); seat.position.y = 0.45; b.add(seat);
+    for (const dx of [-0.8, 0.8]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.5), wood); l.position.set(dx, 0.22, 0); b.add(l); }
+    colliders.push({ x: x + Math.cos(ry) * 0.55, z: z - Math.sin(ry) * 0.55, r: 0.45 }, { x: x - Math.cos(ry) * 0.55, z: z + Math.sin(ry) * 0.55, r: 0.45 });
+  }
+  // grandes plantes en pot le long des murs
+  const pot = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 0.8 });
+  const leaf = new THREE.MeshStandardMaterial({ color: 0x3f6f3a, roughness: 0.9, flatShading: true });
+  for (const deg of [-84, 84, -128, 128, -166, 166, -14, 14, -42, 42, -70, 70]) {
+    const a = THREE.MathUtils.degToRad(deg), r = R - 1.1;
+    const x = Math.sin(a) * r, z = -Math.cos(a) * r;
+    if (Math.abs(deg) < 75 && Math.abs(deg) % 28 !== 14) continue;
+    const p = new THREE.Group(); p.position.set(x, 0, z); g.add(p);
+    const pt = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.6, 14), pot); pt.position.y = 0.3; p.add(pt);
+    for (let k = 0; k < 4; k++) { const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42 - k * 0.06, 0), leaf); l.position.set(Math.sin(k * 2.3) * 0.12, 0.85 + k * 0.38, Math.cos(k * 2.3) * 0.12); p.add(l); }
+    colliders.push({ x, z, r: 0.4 });
+  }
+  return { colliders, sights };
 }

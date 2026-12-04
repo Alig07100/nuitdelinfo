@@ -47,6 +47,8 @@ npm run preview    # pour vérifier le build en local
 - `E` ou clic : interagir avec une porte, un piédestal ou la borne des défis
 - Écran tactile : glisser à gauche pour marcher, à droite pour regarder
 
+Le musée est animé : des visiteurs se promènent, s'arrêtent devant les vitrines et discutent. Approchez-vous d'un personnage nommé et appuyez sur `E` pour lui parler (choix de questions au clavier `1` à `4` ou à la souris). La guide Inès indique toujours la prochaine étape. Les personnages et leurs dialogues sont dans `src/world/dialogues.js`.
+
 On marche depuis le parvis jusqu'au grand hall. Chaque porte ouvre un monde de son époque, de plus en plus futuriste ; l'invention est sur un piédestal au centre et le mini-jeu se lance depuis ce piédestal. Une borne des défis (dehors et dans le hall) permet de rejouer les mini-jeux déjà débloqués.
 
 | Monde | Décor |
@@ -140,6 +142,8 @@ Puis l'enregistrer dans `src/games/index.js` et le référencer par `game` dans 
 - `src/quality.js` : niveaux de qualité et baisse automatique
 - `src/worlds/` : les 5 mondes derrière les portes (`kit.js` : ciel, façades, arbres et trafic instanciés)
 - `src/world/hall.js` : le grand hall et ses 5 portes de salles
+- `src/world/npcs.js` : visiteurs animés (promenade, bulles, conversation)
+- `src/world/dialogues.js` : personnages et dialogues
 - `src/world/portals.js` : les 5 portails procéduraux
 - `src/world/objects.js` : les 5 objets 3D des chapitres
 - `src/world/environment.js` : brume, particules, sol de chaque époque
