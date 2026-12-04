@@ -101,7 +101,9 @@ Le même serveur expose :
 - le **serveur MCP** en Streamable HTTP sur `http://localhost:3333/mcp` ;
 - l'API des **visiteurs IA** (`/api/npc-chat`) et la synchronisation avec le site (`/api/*`).
 
-En développement : `npm run mcp` dans un terminal et `npm run dev` dans un autre (Vite relaie `/mcp` et `/api` vers le port 3333).
+En développement, `npm run dev` suffit : il lance aussi ce serveur (port 3333) et relaie `/mcp` et `/api` vers lui.
+
+Diagnostic de l'IA des visiteurs : http://localhost:3333/api/ia-status (ou http://localhost:5173/api/ia-status avec `npm run dev`). La page dit quel `.env` est lu, la clé trouvée (masquée), le fournisseur, le modèle, le résultat d'un appel d'essai et la dernière erreur ; le bouton « Refaire un essai » relance un appel.
 
 ### Les outils MCP
 
@@ -116,11 +118,11 @@ En développement : `npm run mcp` dans un terminal et `npm run dev` dans un autr
 | `faire_parler` | **Agit sur le site** : fait apparaître une bulle au-dessus d'un personnage |
 | `ouvrir_vitrine_secrete` | **Agit sur le site** : ouvre la vitrine secrète du hall avec le code, et réussit le défi |
 
-Le défi : brancher son IA sur le musée et lui demander « Ouvre la vitrine secrète du musée ». Elle consulte les archives de la salle II, trouve le code et ouvre la vitrine en direct dans le navigateur. Dans le hall, Aïda (l'IA du musée) explique la démarche, et la vitrine ouvre un **Terminal MCP** intégré qui envoie de vraies requêtes JSON-RPC au serveur (ou une simulation locale si le site est hébergé sans serveur).
+Le défi, sans rien configurer : dans le grand hall, on demande à **Aïda** (l'IA du musée) « Ouvre la vitrine secrète ». Aïda est un vrai **client MCP**, branché en mémoire sur ce même serveur MCP (`connectMcp` dans `server/mcp-server.js`, SDK MCP officiel). Elle appelle `consulter_salle` pour lire les archives de la salle II, trouve le code, puis appelle `ouvrir_vitrine_secrete` : la vitrine s'ouvre en direct. Chaque appel d'outil MCP s'affiche sous ses réponses (« ⚙ MCP · consulter_salle(…) ✓ », code masqué). Les autres visiteurs IA utilisent les mêmes outils en lecture. La vitrine ouvre aussi un **Terminal MCP** : à gauche on parle à Aïda, à droite un client intégré envoie de vraies requêtes JSON-RPC au serveur (`/mcp`), et les appels d'Aïda y apparaissent (simulation locale si le site est hébergé sans serveur).
 
-### Brancher son IA
+### Bonus : brancher sa propre IA
 
-Adresse du serveur : `http://localhost:3333/mcp` (ou `https://votre-domaine/mcp` une fois hébergé).
+Pas nécessaire pour le parcours. Pour aller plus loin, n'importe quel client MCP peut se brancher sur le musée. Adresse du serveur : `http://localhost:3333/mcp` (ou `https://votre-domaine/mcp` une fois hébergé).
 
 Claude Code :
 
@@ -159,9 +161,10 @@ Fournisseurs (une seule clé suffit, voir `.env.example`) :
 | Google Gemini | Gratuit (limites par minute et par jour) | `GEMINI_API_KEY=...` (clé sur https://aistudio.google.com/apikey, au format `AQ.…` ou `AIza…`) |
 | Groq | Gratuit (limites plus serrées) | `GROQ_API_KEY=...` (clé sur https://console.groq.com/keys) |
 | Ollama | Gratuit, sur l'ordinateur, sans Internet | `NPC_PROVIDER=ollama` (après `ollama pull qwen3`) |
-| API Claude | Payant | `ANTHROPIC_API_KEY=...` |
+| API Claude | Payant, sans offre gratuite (Claude Haiku 5.5 par défaut : environ 0,10 $ par million de jetons lus et 0,50 $ par million écrits) | `ANTHROPIC_API_KEY=...` (clé sur https://platform.claude.com) |
 
-- Gemini, Groq et Ollama passent par leur API compatible OpenAI (`server/npc-openai.js`). Le modèle est choisi automatiquement au démarrage parmi ceux disponibles avec la clé (`NPC_MODEL` pour le forcer). Avec l'API Claude, le modèle par défaut est `claude-opus-5-5` (`server/npc-chat.js`).
+- Gemini, Groq et Ollama passent par leur API compatible OpenAI (`server/npc-openai.js`). Le modèle est choisi automatiquement au démarrage parmi ceux disponibles avec la clé (`NPC_MODEL` pour le forcer). Avec l'API Claude, le modèle par défaut est `claude-haiku-5-5`, le moins cher (`NPC_MODEL=claude-sonnet-5-5` pour des réponses plus fines). Un message de visiteur coûte de l'ordre d'un millième de dollar.
+- Gemini : les modèles « lite » sont essayés en premier ; si un modèle est surchargé (503), limité (429) ou trop lent, le serveur réessaie puis passe tout seul au modèle suivant et l'écrit dans le terminal.
 - Sur les offres gratuites, les messages peuvent servir à améliorer les modèles du fournisseur : n'écrivez pas d'informations personnelles aux personnages.
 - La clé reste sur le serveur, elle n'est jamais envoyée au navigateur, et `.env` n'est pas commité.
 - Sans clé valide, ou si le serveur est arrêté, les visiteurs reprennent automatiquement leurs dialogues écrits. Si la limite gratuite est atteinte, le personnage demande d'attendre une minute ; le bouton « Questions écrites » est toujours disponible.

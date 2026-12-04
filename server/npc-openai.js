@@ -23,7 +23,8 @@ const PRESETS = {
     base: 'https://generativelanguage.googleapis.com/v1beta/openai',
     keyVar: 'GEMINI_API_KEY',
     keyUrl: 'https://aistudio.google.com/apikey',
-    prefer: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+    // modèles « lite » d'abord : réponses courtes, plus rapides et moins souvent surchargés (503)
+    prefer: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'],
     match: /^gemini-.*flash/,
     effort: () => 'low',
   },
@@ -86,6 +87,8 @@ function explain(p, status, msg) {
       : `limite gratuite atteinte chez ${p.pre.label} (trop de messages par minute ou par jour). Attendez une minute`;
   }
   if (status === 404 || /not found|does not exist|unknown model/i.test(msg)) return `modèle ${p.model} introuvable. Laissez NPC_MODEL vide dans .env pour un choix automatique`;
+  if (status === 504) return `${p.pre.label} ne répond pas à temps (serveurs surchargés) : réessayez dans un instant`;
+  if (status === 503) return `${p.pre.label} est surchargé en ce moment (tous les modèles essayés) : réessayez dans un instant`;
   if (status >= 500) return `${p.pre.label} est indisponible pour le moment (${status})`;
   return `${p.pre.label} a refusé la requête (${status})`;
 }
@@ -108,17 +111,19 @@ async function check(p, auto) {
         || (p.kind === 'ollama' ? ids.find((id) => p.pre.prefer.some((m) => id.startsWith(m))) || ids[0]
           : ids.find((id) => p.pre.match.test(id) && !/image|tts|audio|embed|live|native/.test(id)));
       if (found) p.model = found;
-      else if (p.kind === 'ollama') throw new Error("aucun modèle installé dans Ollama. Lancez d'abord : ollama pull qwen3");
+      // modèles de secours si le premier est surchargé
+      p.candidates = [...new Set([p.model, ...p.pre.prefer.filter((m) => ids.includes(m)), ...ids.filter((id) => p.pre.match.test(id) && /lite|flash/.test(id) && !/image|tts|audio|embed|live|native/.test(id))])].slice(0, 6);
+      if (!found && p.kind === 'ollama') throw new Error("aucun modèle installé dans Ollama. Lancez d'abord : ollama pull qwen3");
     } else if (ids.length && !ids.includes(p.model)) {
       console.warn(`${tag} : ⚠ le modèle ${p.model} (NPC_MODEL) n'est pas dans la liste des modèles disponibles.`);
     }
-    const res = await complete(p, { messages: [{ role: 'user', content: 'Réponds seulement : OK' }], max_tokens: 400 });
+    const res = await complete(p, { messages: [{ role: 'user', content: 'Réponds seulement : OK' }], max_tokens: 400 }, Date.now() + 45_000);
     const text = res.choices?.[0]?.message?.content;
-    p.ok = true; p.problem = '';
+    p.ok = true; p.problem = ''; p.detail = ''; p.checkedAt = new Date().toISOString();
     console.log(`${tag} : ✓ prêt avec le modèle ${p.model}${p.native ? ' (API Gemini native)' : ''}${text ? '' : ' (réponse d’essai vide, à surveiller)'}`);
   } catch (e) {
-    p.ok = false; p.auth = e instanceof ProviderError && e.auth;
-    p.problem = e instanceof ProviderError ? e.hint : e.name === 'TimeoutError' ? 'pas de réponse (connexion Internet ou pare-feu ?)' : e.cause?.code === 'ECONNREFUSED' && p.kind === 'ollama' ? "Ollama n'est pas lancé sur cet ordinateur (ouvrez l'application Ollama)" : e.message;
+    p.ok = false; p.auth = e instanceof ProviderError && e.auth; p.detail = e instanceof ProviderError ? e.detail : String(e.message || e);
+    p.problem = e instanceof ProviderError ? e.hint : e.name === 'TimeoutError' ? `${p.pre.label} ne répond pas à temps (serveurs surchargés, ou connexion bloquée)` : e.cause?.code === 'ECONNREFUSED' && p.kind === 'ollama' ? "Ollama n'est pas lancé sur cet ordinateur (ouvrez l'application Ollama)" : e.message;
     console.warn(`${tag} : ✗ ${e instanceof ProviderError ? e.message : p.problem}`);
     if (e instanceof ProviderError && e.auth) console.warn(`${tag} : les visiteurs utiliseront leurs dialogues écrits tant que la clé ne marche pas (redémarrez le serveur après correction).`);
   }
@@ -128,7 +133,7 @@ async function check(p, auto) {
 // (cas signalé avec certaines clés « AQ. »), on essaie l'API Gemini native avec la même clé
 async function listModels(p) {
   if (p.native) return nativeModels(p);
-  const r = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${p.key}` }, signal: AbortSignal.timeout(10_000) });
+  const r = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${p.key}` }, signal: AbortSignal.timeout(15_000) });
   if (r.ok) return ((await r.json()).data || []).map((m) => String(m.id).replace(/^models\//, ''));
   const err = new ProviderError(p, r.status, await readError(r));
   if (p.kind === 'gemini' && err.auth) {
@@ -139,13 +144,13 @@ async function listModels(p) {
 
 const NATIVE = (process.env.GEMINI_NATIVE_URL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
 async function nativeModels(p) {
-  const r = await fetch(`${NATIVE}/models?pageSize=1000`, { headers: { 'x-goog-api-key': p.key }, signal: AbortSignal.timeout(10_000) });
+  const r = await fetch(`${NATIVE}/models?pageSize=1000`, { headers: { 'x-goog-api-key': p.key }, signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new ProviderError(p, r.status, await readError(r));
   return ((await r.json()).models || []).filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent')).map((m) => String(m.name).replace(/^models\//, ''));
 }
 
 // traduit une requête Chat Completions en requête Gemini native (generateContent), et la réponse en retour
-async function nativeComplete(p, body, effort) {
+async function nativeComplete(p, body, effort, ms) {
   const names = {}; const contents = []; let system = '';
   const push = (role, part) => { const last = contents.at(-1); if (last?.role === role) last.parts.push(part); else contents.push({ role, parts: [part] }); };
   for (const m of body.messages) {
@@ -163,7 +168,7 @@ async function nativeComplete(p, body, effort) {
     generationConfig: { maxOutputTokens: body.max_tokens, ...(body.temperature != null ? { temperature: body.temperature } : {}), ...(effort ? { thinkingConfig: { thinkingLevel: effort } } : {}) },
   };
   const r = await fetch(`${NATIVE}/models/${encodeURIComponent(p.model)}:generateContent`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(40_000),
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(ms),
   });
   if (!r.ok) return { error: { status: r.status, detail: await readError(r) } };
   const cand = (await r.json()).candidates?.[0] || {};
@@ -173,29 +178,60 @@ async function nativeComplete(p, body, effort) {
   return { choices: [{ message: { role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) }, finish_reason: cand.finishReason === 'MAX_TOKENS' ? 'length' : calls.length ? 'tool_calls' : 'stop' }] };
 }
 
-async function complete(p, body) {
-  if (p.native) {
-    const effort = p.noEffort ? null : p.pre.effort(p.model);
-    const res = await nativeComplete(p, body, effort);
-    if (!res.error) return res;
-    if (res.error.status === 400 && effort && /thinking|reasoning/i.test(res.error.detail)) { p.noEffort = true; return complete(p, body); }
-    throw new ProviderError(p, res.error.status, res.error.detail);
-  }
+// une requête, sur le modèle courant
+async function completeOnce(p, body, ms) {
   const effort = p.noEffort ? null : p.pre.effort(p.model);
-  const payload = { model: p.model, ...body, ...(effort ? { reasoning_effort: effort } : {}) };
-  const r = await fetch(`${p.base}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${p.key}` },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(40_000),
-  });
-  if (!r.ok) {
-    const detail = await readError(r);
-    // certains modèles n'acceptent pas reasoning_effort : on retire le réglage et on réessaie une fois
-    if (r.status === 400 && effort && /reasoning|thinking/i.test(detail)) { p.noEffort = true; return complete(p, body); }
-    throw new ProviderError(p, r.status, detail);
+  try {
+    if (p.native) {
+      const res = await nativeComplete(p, body, effort, ms);
+      if (!res.error) return res;
+      if (res.error.status === 400 && effort && /thinking|reasoning/i.test(res.error.detail)) { p.noEffort = true; return completeOnce(p, body, ms); }
+      throw new ProviderError(p, res.error.status, res.error.detail);
+    }
+    const payload = { model: p.model, ...body, ...(effort ? { reasoning_effort: effort } : {}) };
+    const r = await fetch(`${p.base}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${p.key}` },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(ms),
+    });
+    if (!r.ok) {
+      const detail = await readError(r);
+      // certains modèles n'acceptent pas reasoning_effort : on retire le réglage et on réessaie une fois
+      if (r.status === 400 && effort && /reasoning|thinking/i.test(detail)) { p.noEffort = true; return completeOnce(p, body, ms); }
+      throw new ProviderError(p, r.status, detail);
+    }
+    return await r.json();
+  } catch (e) {
+    if (e.name === 'TimeoutError' || e.name === 'AbortError') throw new ProviderError(p, 504, `le modèle ${p.model} n'a pas répondu en ${Math.round(ms / 1000)} s`);
+    throw e;
   }
-  return r.json();
+}
+
+// surcharge (503), limite (429), panne (5xx) ou lenteur : on réessaie, puis on passe au modèle de secours suivant
+const busy = new Map(); // modèle → instant où on peut le réessayer
+const retryable = (e) => e instanceof ProviderError && (e.status === 429 || e.status >= 500) && !/limit:\s*0/i.test(e.detail || '');
+async function complete(p, body, deadline = Date.now() + 50_000) {
+  let lastErr;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const left = deadline - Date.now();
+    if (left < 3000) break;
+    try {
+      return await completeOnce(p, body, Math.min(20_000, left));
+    } catch (e) {
+      if (!retryable(e)) throw e;
+      lastErr = e;
+      busy.set(p.model, Date.now() + 3 * 60_000);
+      const next = (p.candidates || []).find((m) => m !== p.model && (busy.get(m) || 0) < Date.now());
+      if (next) {
+        console.warn(`[PNJ IA] ${p.model} : ${e.status === 504 ? 'trop lent' : e.status === 429 ? 'limite atteinte' : `surchargé (${e.status})`} → on passe à ${next}`);
+        p.model = next;
+      } else {
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1))); // même modèle, après une pause
+      }
+    }
+  }
+  throw lastErr || new ProviderError(p, 504, 'temps de réponse dépassé');
 }
 
 const clean = (t) => (typeof t === 'string' ? t.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/[*_#`]+/g, '').trim() : '');
@@ -206,11 +242,12 @@ export async function openaiTurn(p, { system, defs, messages, runTool }) {
   const base = [{ role: 'system', content: system.join('\n\n') }, ...messages];
   const tools = p.noTools ? [] : defs.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
   let msgs = base, reply = '';
+  const deadline = Date.now() + 50_000; // le site abandonne à 60 s
   for (let step = 0; step < 4; step++) {
     const last = step === 3; // dernier tour : on exige une réponse, sans outil
     let res;
     try {
-      res = await complete(p, { messages: msgs, max_tokens: 1500, temperature: 0.8, ...(tools.length ? { tools, tool_choice: last ? 'none' : 'auto' } : {}) });
+      res = await complete(p, { messages: msgs, max_tokens: 1500, temperature: 0.8, ...(tools.length ? { tools, tool_choice: last ? 'none' : 'auto' } : {}) }, deadline);
     } catch (e) {
       // petit modèle qui refuse les outils : on repart de zéro, sans outils, pour la suite
       if (e.status === 400 && tools.length && /tool|function/i.test(e.detail || '')) {
@@ -233,9 +270,16 @@ export async function openaiTurn(p, { system, defs, messages, runTool }) {
     for (const call of calls) {
       let args = {};
       try { args = JSON.parse(call.function?.arguments || '{}') || {}; } catch { /* arguments invalides */ }
-      const r = runTool(call.function?.name, args);
+      const r = await runTool(call.function?.name, args);
       msgs.push({ role: 'tool', tool_call_id: call.id, content: r.text });
     }
   }
   return reply;
+}
+
+// nouvel essai à la demande (page de diagnostic)
+export async function retest(p) {
+  p.ready = check(p, !process.env.NPC_MODEL);
+  await p.ready;
+  return { ok: p.ok, problem: p.problem, detail: p.detail };
 }

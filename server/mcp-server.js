@@ -13,6 +13,8 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { z } from 'zod';
 import { createTools, newCode } from '../src/mcp/core.js';
 import { createNpcChat, ChatSchema } from './npc-chat.js';
@@ -32,7 +34,15 @@ const state = {
   attempts: [], says: [], commands: [],
 };
 const tools = createTools(state);
-const npc = createNpcChat(state, tools);
+// les visiteurs IA sont des clients MCP branchés en mémoire sur ce même serveur MCP
+async function connectMcp() {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await buildServer().connect(serverSide);
+  const client = new Client({ name: 'visiteurs-du-musee', version: '1.0.0' });
+  await client.connect(clientSide);
+  return client;
+}
+const npc = createNpcChat(state, tools, connectMcp);
 
 function buildServer() {
   const server = new McpServer({ name: 'musee-des-reussites', version: '2.0.0' }, {
@@ -142,12 +152,19 @@ const httpServer = http.createServer(async (req, res) => {
       const out = await npc.chat(parsed.data, req.socket.remoteAddress || '?');
       return send(res, out.status, out.body);
     }
+    if (url.pathname === '/api/ia-status' && req.method === 'GET') {
+      // diagnostic de l'IA des visiteurs (clé masquée) ; ?test=1 refait un appel d'essai
+      const st = url.searchParams.has('test') ? await npc.test() : npc.status();
+      if (!String(req.headers.accept || '').includes('text/html')) return send(res, 200, st);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(statusPage(st));
+    }
     if (url.pathname === '/api/commands' && req.method === 'GET') {
       const commands = state.commands; state.commands = [];
       return send(res, 200, { commands });
     }
     if (url.pathname === '/api/state' && req.method === 'GET') {
-      return send(res, 200, { cyberg: state.progress.cyberg, progress: state.progress, npcAi: npc.enabled });
+      return send(res, 200, { cyberg: state.progress.cyberg, progress: state.progress, npcAi: npc.enabled, npcProblem: npc.enabled ? '' : (npc.provider ? npc.problem : 'aucune clé d’IA dans .env') });
     }
     if (req.method === 'GET' && await serveStatic(url.pathname, req, res)) return;
     if (url.pathname === '/' && req.method === 'GET') return send(res, 200, { name: 'musee-des-reussites', mcp: '/mcp', transport: 'streamable-http' });
@@ -156,6 +173,33 @@ const httpServer = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, err.message === 'too_large' ? 413 : 400, { error: err.message === 'too_large' || err.message === 'bad_json' ? err.message : 'bad_request' });
   }
 });
+
+const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function statusPage(st) {
+  const row = (k, v, cls = '') => `<tr><th>${k}</th><td class="${cls}">${v}</td></tr>`;
+  const ok = st.enabled && st.check?.ok !== false;
+  const verdict = !st.provider ? ['ko', 'Aucune clé d’IA trouvée : les visiteurs utilisent leurs dialogues écrits.']
+    : st.check?.ok === null ? ['wait', 'Vérification de la clé en cours… rechargez dans quelques secondes.']
+    : ok ? ['ok', 'L’IA des visiteurs fonctionne.'] : ['ko', st.check?.problem || 'L’IA ne répond pas.'];
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>État de l'IA du musée</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;background:#0b0d12;color:#ece6d8;margin:0;padding:24px 16px}main{max-width:760px;margin:auto}h1{font-size:1.4rem}
+.v{padding:14px 16px;border-radius:12px;margin:16px 0;font-weight:600}.v.ok{background:#12351f;color:#8ff0ad}.v.ko{background:#3a1416;color:#ffb3b3}.v.wait{background:#33290f;color:#ffe08a}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #2a2d36;vertical-align:top}th{width:32%;color:#a9a39a;font-weight:500}td{word-break:break-word}
+code{background:#1b1e26;padding:2px 6px;border-radius:6px}a.b{display:inline-block;margin-top:18px;padding:10px 18px;border-radius:999px;background:#ffc46b;color:#1a1206;font-weight:700;text-decoration:none}</style></head><body><main>
+<h1>État de l’IA des visiteurs</h1>
+<div class="v ${verdict[0]}">${escHtml(verdict[1])}</div>
+<table>
+${row('Fichier .env', st.env.found ? `trouvé : <code>${escHtml(st.env.file)}</code><br>réglages lus : ${escHtml(st.env.settings.join(', ') || 'aucun')}` : `<b>absent</b> (attendu ici : <code>${escHtml(st.env.file)}</code>)`)}
+${row('Fournisseur', escHtml(st.provider || 'aucun'))}
+${st.key ? row('Clé', st.key.found ? `${escHtml(st.key.variable)} = <code>${escHtml(st.key.preview)}</code>` : `${escHtml(st.key.variable)} vide`) : ''}
+${row('Modèle', escHtml(st.model || '—') + (st.mode && st.provider !== 'claude' ? ` · API ${escHtml(st.mode)}` : ''))}
+${st.check ? row('Essai de la clé', st.check.ok ? '✓ réussi' : st.check.ok === null ? 'en cours…' : `✗ ${escHtml(st.check.problem)}<br><small>${escHtml(st.check.detail)}</small>`) : ''}
+${row('Dernière erreur d’un personnage', st.lastError ? `${escHtml(st.lastError.character)} (${escHtml(st.lastError.at)}) : ${escHtml(st.lastError.why)}<br><small>${escHtml(st.lastError.detail)}</small>` : 'aucune')}
+</table>
+<a class="b" href="?test=1">Refaire un essai maintenant</a>
+<p><small>Après avoir modifié <code>.env</code>, arrêtez le serveur (Ctrl+C) et relancez <code>npm start</code> ou <code>npm run dev</code>.</small></p>
+</main></body></html>`;
+}
 
 function start(host, first) {
   const srv = first ? httpServer : http.createServer(httpServer.listeners('request')[0]);
@@ -179,3 +223,7 @@ function ready() {
   }
 }
 HOSTS.forEach((h, i) => start(h, i === 0));
+// lancé par « npm run dev » : on s'arrête avec Vite
+if (process.env.MUSEE_PARENT_PID) {
+  setInterval(() => { try { process.kill(Number(process.env.MUSEE_PARENT_PID), 0); } catch { process.exit(0); } }, 2000).unref();
+}

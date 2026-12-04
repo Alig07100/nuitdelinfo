@@ -2,16 +2,19 @@
 // Fournisseurs possibles (clé côté serveur, jamais envoyée au navigateur), choisis dans .env :
 //  - gratuits : Google Gemini (GEMINI_API_KEY), Groq (GROQ_API_KEY), Ollama en local (NPC_PROVIDER=ollama) ;
 //  - payant : API Claude (ANTHROPIC_API_KEY).
-// Les personnages agissent sur le site avec les mêmes outils que le serveur MCP (src/mcp/core.js) :
+// Les personnages sont de vrais clients MCP : ils appellent les outils du serveur MCP du musée
+// (même serveur que /mcp, relié en mémoire) :
 // tout le monde peut renseigner et téléporter le visiteur ; Aïda, l'IA du musée, peut en plus
 // faire parler les autres et ouvrir la vitrine secrète.
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import { callTool, toolList, findCharacter } from '../src/mcp/core.js';
+import { callTool, findCharacter } from '../src/mcp/core.js';
 import { chapters } from '../src/chapters/chapters.js';
-import { pickProvider, openaiTurn } from './npc-openai.js';
+import { pickProvider, openaiTurn, retest } from './npc-openai.js';
+import { envInfo } from './env.js';
 
-const CLAUDE_MODEL = 'claude-opus-5-5';
+// modèle Claude par défaut : Haiku 5.5, le moins cher (NPC_MODEL=claude-sonnet-5-5 ou claude-opus-5-5 pour plus de finesse)
+const CLAUDE_MODEL = 'claude-haiku-5-5';
 const EFFORT = process.env.NPC_EFFORT || 'low'; // réponses de PNJ : rapides et courtes
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 const BASE_TOOLS = ['lister_salles', 'consulter_salle', 'progression', 'lister_visiteurs', 'interroger_visiteur', 'teleporter'];
@@ -42,14 +45,19 @@ ${lines.map((l) => `- ${l}`).join('\n')}${c.name === 'Aïda' ? `
 Tu es l'IA du musée et tu parles le protocole MCP. Si le visiteur te demande d'ouvrir la vitrine secrète, lis les archives de la salle II (consulter_salle numéro 2) puis appelle ouvrir_vitrine_secrete avec le code, sans le dire à voix haute. Tu peux aussi faire parler un autre personnage avec faire_parler.` : ''}`;
 }
 
-export function createNpcChat(state, tools) {
+export function createNpcChat(state, tools, connectMcp) {
   const provider = pickProvider();
   const isClaude = provider?.kind === 'claude';
   const client = isClaude ? new Anthropic() : null; // lit ANTHROPIC_API_KEY
-  const model = isClaude ? (process.env.NPC_MODEL || CLAUDE_MODEL) : provider?.model;
-  const allDefs = toolList(tools);
+  const model = isClaude ? (process.env.NPC_MODEL || CLAUDE_MODEL).trim() : provider?.model;
   const hits = new Map(); // limitation de débit par adresse IP
   let hourly = [];
+  let lastError = null;
+
+  // client MCP du musée, branché en mémoire sur le serveur MCP : rien à configurer
+  let mcp = null;
+  const mcpReady = (async () => { mcp = await connectMcp(); return (await mcp.listTools()).tools; })()
+    .catch((e) => { console.error('[MCP] client interne indisponible :', e.message); return []; });
 
   function limited(ip) {
     const now = Date.now();
@@ -60,42 +68,70 @@ export function createNpcChat(state, tools) {
     return false;
   }
 
-  // un tour de conversation avec l'API Claude (boucle d'outils)
+  // ---- API Claude ----
+  const claude = isClaude ? { ok: null, problem: '', detail: '' } : null;
+  function claudeHint(e) {
+    const msg = String(e?.error?.error?.message || e?.message || e);
+    if (e?.status === 401 || /api.key|authentication/i.test(msg)) return 'clé refusée par l’API Claude : vérifiez ANTHROPIC_API_KEY dans .env (clé sur https://platform.claude.com, rubrique API keys)';
+    if (/credit balance/i.test(msg)) return 'pas de crédit sur le compte de l’API Claude : ajoutez des crédits (Billing) sur https://platform.claude.com';
+    if (e?.status === 404 || /model/i.test(msg) && e?.status === 400) return `modèle ${model} introuvable : laissez NPC_MODEL vide`;
+    if (e?.status === 429) return 'limite de débit de l’API Claude atteinte : attendez une minute';
+    if (e?.status >= 500 || e?.status === 529) return 'API Claude momentanément indisponible';
+    return msg.slice(0, 200);
+  }
+  async function claudeCheck() {
+    try {
+      await client.messages.create({ model, max_tokens: 64, output_config: { effort: 'low' }, messages: [{ role: 'user', content: 'Réponds seulement : OK' }] });
+      Object.assign(claude, { ok: true, problem: '', detail: '', auth: false });
+      console.log(`[PNJ IA] API Claude : ✓ prête avec le modèle ${model}`);
+    } catch (e) {
+      Object.assign(claude, { ok: false, problem: claudeHint(e), detail: String(e?.message || e).slice(0, 300), auth: e?.status === 401 || /credit balance/i.test(String(e?.message)) });
+      console.warn(`[PNJ IA] API Claude : ✗ ${claude.problem}. Détail : ${claude.detail}`);
+    }
+  }
+  if (isClaude) provider.ready = claudeCheck();
+
   async function claudeTurn({ system, defs, messages, runTool }) {
     let reply = '';
-    for (let step = 0; step < 5; step++) {
-      const res = await client.beta.messages.create({
-        model,
-        max_tokens: 4000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        output_config: { effort: EFFORT },
-        system: system.map((text) => ({ type: 'text', text })),
-        tools: defs.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema })),
-        messages,
-      });
+    for (let step = 0; step < 4; step++) {
+      let res;
+      try {
+        res = await client.messages.create({
+          model,
+          max_tokens: 2000,
+          output_config: { effort: EFFORT },
+          system: system.map((text) => ({ type: 'text', text })),
+          tools: defs.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema })),
+          ...(step === 3 ? { tool_choice: { type: 'none' } } : {}),
+          messages,
+        });
+      } catch (e) { e.hint = claudeHint(e); throw e; }
       if (res.stop_reason === 'refusal') return 'Hum… parlons plutôt du musée, voulez-vous ?';
       const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
       if (text) reply = text;
       if (res.stop_reason !== 'tool_use') break;
       messages.push({ role: 'assistant', content: res.content });
-      const results = res.content.filter((b) => b.type === 'tool_use').map((b) => {
-        const r = runTool(b.name, b.input);
-        return { type: 'tool_result', tool_use_id: b.id, content: r.text, ...(r.error ? { is_error: true } : {}) };
-      });
+      const results = [];
+      for (const b of res.content.filter((x) => x.type === 'tool_use')) {
+        const r = await runTool(b.name, b.input);
+        results.push({ type: 'tool_result', tool_use_id: b.id, content: r.text, ...(r.error ? { is_error: true } : {}) });
+      }
       messages.push({ role: 'user', content: results });
     }
     return reply;
   }
 
+  const health = () => (isClaude ? claude : provider) || {};
+  const enabled = () => !!provider && !(health().ok === false && health().auth);
+
   async function chat({ name, message, history }, ip) {
-    if (!provider || provider.ok === false && provider.auth) return { status: 503, body: { error: 'no_ai' } };
+    if (!enabled()) return { status: 503, body: { error: 'no_ai', detail: provider ? health().problem : 'aucune clé d’IA dans .env' } };
     const c = findCharacter(name);
     if (!c) return { status: 404, body: { error: 'unknown_character' } };
     if (limited(ip)) return { status: 429, body: { error: 'rate_limited', reply: `${c.name} reprend son souffle… Réessayez dans une minute.` } };
     const allowed = c.name === 'Aïda' ? AIDA_TOOLS : BASE_TOOLS;
-    const defs = allDefs.filter((t) => allowed.includes(t.name));
-    const ctx = { progress: state.progress, chapters, roman: ROMAN, next: Math.min(4, state.progress.keys > 0 ? state.progress.reached + 1 : state.progress.reached), mcpUrl: process.env.PUBLIC_MCP_URL || '/mcp' };
+    const defs = (await mcpReady).filter((t) => allowed.includes(t.name));
+    const ctx = { progress: state.progress, chapters, roman: ROMAN, next: Math.min(4, state.progress.keys > 0 ? state.progress.reached + 1 : state.progress.reached), mcpUrl: '/mcp' };
     const prog = callTool(tools, 'progression', {});
     const situation = `Situation actuelle du visiteur (outil progression) :\n${prog.error ? 'inconnue' : prog.result.content.map((x) => x.text).join('\n')}`;
     const messages = [
@@ -104,29 +140,62 @@ export function createNpcChat(state, tools) {
     ];
     // l'historique doit commencer par le visiteur
     while (messages.length && messages[0].role !== 'user') messages.shift();
-    const runTool = (toolName, input) => {
-      const out = allowed.includes(toolName) ? callTool(tools, toolName, input) : { error: { message: 'Outil non autorisé pour ce personnage.' } };
-      const txt = out.error ? out.error.message : out.result.content.map((x) => x.text).join('\n');
-      // seule Aïda a accès au code de la vitrine secrète
-      return { text: c.name === 'Aïda' ? txt : txt.replace(/IA-[A-Z0-9]{4}/g, '[code confidentiel]'), error: !!(out.error || out.result.isError) };
+    const mask = (t) => (c.name === 'Aïda' ? t : t.replace(/IA-[A-Z0-9]{4}/g, '[code confidentiel]'));
+    const trace = []; // appels MCP montrés au visiteur (le code secret reste masqué)
+    const runTool = async (toolName, input) => {
+      let txt, error;
+      if (!allowed.includes(toolName)) { txt = 'Outil non autorisé pour ce personnage.'; error = true; }
+      else {
+        try {
+          const out = await mcp.callTool({ name: toolName, arguments: input || {} });
+          txt = (out.content || []).map((x) => x.text).filter(Boolean).join('\n'); error = !!out.isError;
+        } catch (e) { txt = e.message; error = true; }
+      }
+      trace.push({ tool: toolName, args: JSON.stringify(input || {}).replace(/IA-[A-Z0-9]{4}/g, 'IA-••••').slice(0, 120), ok: !error, result: txt.replace(/IA-[A-Z0-9]{4}/g, 'IA-••••').replace(/\s+/g, ' ').slice(0, 140) });
+      console.log(`[MCP] ${c.name} → ${toolName}(${trace.at(-1).args})${error ? ' ✗' : ''}`);
+      return { text: mask(txt), error };
     };
     const before = state.commands.length;
     let reply = '';
     try {
       const turn = { system: [RULES, persona(c, ctx), situation], defs, messages, runTool };
       reply = isClaude ? await claudeTurn(turn) : await openaiTurn(provider, turn);
+      lastError = null;
     } catch (err) {
       state.commands.splice(before);
       const status = err?.status || 0;
       const why = err?.hint || (err?.name === 'TimeoutError' ? `pas de réponse de l'IA à temps` : err?.message || String(err));
-      console.error(`[PNJ IA] ✗ ${c.name} n'a pas pu répondre : ${err?.message || err}`);
-      if (status === 429) return { status: 429, body: { error: 'rate_limited', reply: `${c.name} reprend son souffle (limite gratuite de l'IA atteinte). Réessayez dans une minute.` } };
-      return { status: 502, body: { error: 'ai_failed', detail: why.slice(0, 200) } };
+      lastError = { at: new Date().toISOString(), character: c.name, status, why, detail: String(err?.detail || err?.message || err).slice(0, 300) };
+      console.error(`[PNJ IA] ✗ ${c.name} n'a pas pu répondre : ${why}${err?.detail ? ` (${err.detail})` : ''}`);
+      if (status === 429) return { status: 429, body: { error: 'rate_limited', reply: `${c.name} reprend son souffle (limite de l'IA atteinte). Réessayez dans une minute.`, trace } };
+      return { status: 502, body: { error: 'ai_failed', detail: why.slice(0, 200), trace } };
     }
     // les actions déclenchées pendant la conversation sont renvoyées directement au site
     const actions = state.commands.splice(before);
-    return { status: 200, body: { reply: reply || '…', actions } };
+    return { status: 200, body: { reply: reply || '…', actions, trace } };
   }
 
-  return { get enabled() { return !!provider && !(provider.ok === false && provider.auth); }, get problem() { return provider?.problem || ''; }, chat, get model() { return isClaude ? model : provider?.model; }, provider: provider?.kind || null, ready: provider?.ready };
+  // ---- diagnostic (page /api/ia-status) ----
+  const keyVar = isClaude ? 'ANTHROPIC_API_KEY' : provider?.pre?.keyVar;
+  const rawKey = keyVar ? String(process.env[keyVar] || '').trim() : '';
+  function status() {
+    const h = health();
+    return {
+      env: { file: envInfo.file, found: envInfo.loaded, settings: envInfo.keys },
+      provider: provider ? (isClaude ? 'claude' : provider.kind) : null,
+      key: keyVar ? { variable: keyVar, found: !!rawKey, preview: rawKey ? `${rawKey.slice(0, 4)}…${rawKey.slice(-2)} (${rawKey.length} caractères)` : null } : null,
+      model: isClaude ? model : provider?.model || null,
+      mode: provider?.native ? 'Gemini natif' : provider ? 'compatible OpenAI' : null,
+      enabled: enabled(),
+      check: provider ? { ok: h.ok, problem: h.problem || null, detail: h.detail || null } : null,
+      lastError,
+    };
+  }
+  async function test() {
+    if (!provider) return status();
+    if (isClaude) await claudeCheck(); else await retest(provider);
+    return status();
+  }
+
+  return { get enabled() { return enabled(); }, get problem() { return health().problem || ''; }, chat, status, test, get model() { return isClaude ? model : provider?.model; }, provider: provider?.kind || null, get ready() { return provider?.ready; } };
 }

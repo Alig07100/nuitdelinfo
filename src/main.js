@@ -278,11 +278,16 @@ function storyPanel(i) {
 const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 let npcAi = false; // vrai si le serveur a une IA qui marche : les visiteurs répondent librement
 let npcCheck = 0;
+let npcWhy = ''; // pourquoi l'IA est coupée (affiché en bas des dialogues écrits)
 function checkNpcAi() {
   if (Date.now() - npcCheck < 8000) return Promise.resolve(npcAi);
   npcCheck = Date.now();
-  return fetch(`${API}api/state`, { cache: 'no-store' }).then((r) => r.json()).then((d) => (npcAi = !!d.npcAi)).catch(() => (npcAi = false));
+  return fetch(`${API}api/state`, { cache: 'no-store' })
+    .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+    .then((d) => { npcAi = !!d.npcAi; npcWhy = d.npcProblem || ''; return npcAi; })
+    .catch(() => { npcAi = false; npcWhy = 'le serveur du musée ne répond pas (lancez npm start ou npm run dev)'; return false; });
 }
+const IA_STATUS = `${API}api/ia-status`;
 checkNpcAi();
 
 function aiTalk(n) {
@@ -321,6 +326,7 @@ function aiTalk(n) {
       if (!open) return;
       if (r?.ok && data.reply) {
         fails = 0;
+        for (const t of data.trace || []) add('tool', `⚙ MCP · ${t.tool}(${t.args === '{}' ? '' : t.args}) ${t.ok ? '✓' : '✗'}`);
         add('npc', data.reply);
         n.aiHistory.push({ role: 'user', text }, { role: 'assistant', text: String(data.reply).slice(0, 600) });
         for (const a of data.actions || []) {
@@ -331,6 +337,7 @@ function aiTalk(n) {
       } else if (r?.status === 429 && data.reply) {
         add('npc wait', data.reply);
       } else if (!r || r.status === 503 || (!r.ok && !data.error)) {
+        npcWhy = r?.status === 503 ? (data.detail || 'IA non configurée sur le serveur') : 'le serveur du musée ne répond pas (lancez npm start ou npm run dev)';
         add('npc wait', r?.status === 503 ? `(${d.name} n'a pas d'IA sur ce serveur : on passe aux questions écrites.)` : '(Le serveur du musée ne répond pas : on passe aux questions écrites.)');
         setBusy(false); setTimeout(written, 1600); return;
       } else {
@@ -365,7 +372,8 @@ function talkPanel(n, forceWritten) {
       <p class="kicker">${esc(d.role || 'Visiteur')}</p>
       <h2>${esc(d.name)}</h2>
       <p class="talk-text" aria-live="polite">${esc(text)}</p>
-      <div class="talk-choices">${choices.map(([label], k) => `<button type="button" class="${k === choices.length - 1 ? 'bye' : 'q'}" data-c="${k}"><kbd>${k + 1}</kbd> ${esc(label)}</button>`).join('')}</div>`,
+      <div class="talk-choices">${choices.map(([label], k) => `<button type="button" class="${k === choices.length - 1 ? 'bye' : 'q'}" data-c="${k}"><kbd>${k + 1}</kbd> ${esc(label)}</button>`).join('')}</div>
+      ${npcWhy ? `<p class="talk-ia">Réponses libres par IA désactivées : ${esc(npcWhy)}. <a href="${IA_STATUS}" target="_blank" rel="noopener">Voir le diagnostic</a></p>` : ''}`,
     (p) => {
       p.querySelectorAll('[data-c]').forEach((b) => { b.onclick = () => { const nx = choices[Number(b.dataset.c)][1]; if (nx === '@terminal') { closePanel(); openTerminal(); } else if (nx) render(nx); else closePanel(true); }; });
       p.onkeydown = (e) => { if (e.target.tagName === 'INPUT') return; const k = Number(e.key); if (k >= 1 && k <= choices.length) { e.preventDefault(); p.querySelector(`[data-c="${k - 1}"]`).click(); } };
