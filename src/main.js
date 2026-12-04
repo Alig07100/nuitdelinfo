@@ -97,7 +97,7 @@ let progress = loadProgress();
 let stage = null; // { mode, index, group, world, interact[], update(t, dt), rebuild() }
 let busy = false;
 const player = createPlayer(camera, canvas);
-if (import.meta.env.DEV) window.__game = { player, camera, get stage() { return stage; } };
+if (import.meta.env.DEV) window.__game = { player, camera, renderer, get stage() { return stage; } };
 
 const Q = createQuality(renderer, (s, name) => {
   qualityBtn.textContent = `Qualité : ${s.label}`;
@@ -106,13 +106,15 @@ const Q = createQuality(renderer, (s, name) => {
   if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(window.innerWidth, window.innerHeight); }
   void name;
 });
-qualityBtn.addEventListener('click', () => { Q.cycle(); if (stage?.rebuild) transition(stage.rebuild); });
+qualityBtn.addEventListener('click', () => { Q.cycle(); if (stage?.rebuild) transition(stage.rebuild, DEST.quality()); });
 
 function disposeTree(obj) {
   obj.traverse((o) => {
     o.geometry?.dispose();
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    mats.forEach((m) => { if (m.map && !m.map.userData.shared) m.map.dispose(); m.dispose(); });
+    // on libère les textures, mais pas les matériaux : leurs shaders compilés restent en mémoire,
+    // et revenir dans une salle déjà visitée (le grand hall surtout) ne les recompile pas
+    mats.forEach((m) => { if (m.map && !m.map.userData.shared) m.map.dispose(); });
   });
 }
 
@@ -130,25 +132,76 @@ function renderNav() {
     b.title = unlocked ? `Salle ${ROMAN[i]} · ${c.year} · ${c.event}` : 'Salle verrouillée';
     if (i < progress.reached || progress.finished) b.classList.add('done');
     if (stage && stage.mode === 'world' && stage.index === i) b.classList.add('current');
-    b.addEventListener('click', () => unlocked && transition(() => showWorld(i)));
+    b.addEventListener('click', () => unlocked && transition(() => showWorld(i), DEST.world(i)));
     progressNav.append(b);
   });
 }
 
 /* ---------- Transitions ---------- */
-async function transition(fn) {
+/* ---------- Écran de passage (porte, retour au hall…) : nom de la destination, progression, anecdote ---------- */
+const HALL_FACTS = [
+  'Le grand hall relie les cinq époques : chaque porte ne s’ouvre qu’avec la clé du défi précédent.',
+  'Parlez aux visiteurs avec E : certains connaissent des secrets du musée.',
+  'Aïda, l’IA du musée, garde une vitrine secrète près de la borne des défis.',
+];
+const EXT_FACTS = [
+  'Le musée a été imaginé en 2046 pour se souvenir des inventions qui ont changé nos vies.',
+  'Astuce : Maj pour courir, E pour interagir, Échap pour libérer la souris.',
+];
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const DEST = {
+  hall: () => ({ kicker: 'Musée des réussites', title: 'Le grand hall', fact: pick(HALL_FACTS) }),
+  ext: () => ({ kicker: 'Retour de 2046', title: 'Devant le musée', fact: pick(EXT_FACTS) }),
+  world: (i) => { const c = chapters[i]; const st = pick(c.steps); return { kicker: `Salle ${ROMAN[i]} · ${c.year}`, title: c.event, fact: `<b>${st.year}</b>${st.text}` }; },
+  quality: () => ({ kicker: 'Réglages', title: `Qualité ${Q.s.label.toLowerCase()}`, fact: 'Plus la qualité est haute, plus il y a d’ombres, d’herbe et d’arbres détaillés.' }),
+};
+const travel = document.createElement('div');
+travel.id = 'travel'; travel.setAttribute('role', 'status'); travel.setAttribute('aria-live', 'polite'); travel.hidden = true;
+travel.innerHTML = `<div class="tv-box"><div class="tv-logo" aria-hidden="true"><i></i><i></i></div><p class="tv-kicker"></p><h2 class="tv-title"></h2>
+  <div class="tv-bar"><i></i></div><div class="tv-step"><span class="tv-label"></span><span class="tv-pct"></span></div><p class="tv-fact"></p></div>`;
+document.body.append(travel);
+const tv = (q) => travel.querySelector(q);
+function travelStep(p, text) { tv('.tv-bar i').style.width = `${p}%`; tv('.tv-pct').textContent = `${Math.round(p)} %`; if (text) tv('.tv-label').textContent = text; }
+const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function settleScene(from, to) {
+  // textures encore en téléchargement, puis compilation des shaders et un premier rendu caché
+  const t0 = performance.now();
+  while (assetsBusy && performance.now() - t0 < 10000) { travelStep(from + (to - from) * 0.4 * Math.min(1, (performance.now() - t0) / 3000), 'Chargement des textures…'); await wait(80); }
+  travelStep(from + (to - from) * 0.5, 'Préparation des lumières…'); await frame();
+  try { await Promise.race([renderer.compileAsync(scene, camera), wait(6000)]); } catch { /* ignore */ }
+  travelStep(to, 'Presque prêt…'); await frame();
+  renderer.render(scene, camera); // envoie les textures à la carte graphique pendant que l'écran est caché
+}
+
+let covered = false;
+async function transition(fn, dest = DEST.hall()) {
   if (busy) return;
   busy = true;
   player.enabled = false;
-  flash.style.transition = 'opacity .4s ease';
-  flash.style.opacity = '1';
-  await new Promise((r) => setTimeout(r, 420));
+  const t0 = performance.now();
+  tv('.tv-kicker').textContent = dest.kicker; tv('.tv-title').textContent = dest.title;
+  tv('.tv-fact').innerHTML = dest.fact.includes('<b>') ? dest.fact : esc(dest.fact);
+  travelStep(0, 'Ouverture de la porte…');
+  travel.hidden = false; travel.classList.remove('out');
+  await frame(); travel.classList.add('in');
+  await wait(260); // fondu au noir visible avant le gros calcul
+  covered = true; // écran couvert : on arrête de dessiner la scène derrière
   closeGame(true);
   closePanel();
+  travelStep(15, 'Construction de la salle…'); await frame(); await frame();
+  performance.mark('passage:debut');
   fn();
-  await new Promise((r) => setTimeout(r, 120));
-  flash.style.opacity = '0';
-  await new Promise((r) => setTimeout(r, 380));
+  performance.mark('passage:scene');
+  travelStep(45); await frame();
+  await settleScene(45, 95);
+  performance.mark('passage:pret');
+  travelStep(100, 'Bienvenue !');
+  await wait(Math.max(120, 700 - (performance.now() - t0))); // pas de clignotement si tout va très vite
+  covered = false;
+  travel.classList.add('out'); travel.classList.remove('in');
+  await wait(350);
+  travel.hidden = true;
   busy = false;
   player.enabled = true;
 }
@@ -352,7 +405,7 @@ function finalePanel() {
     <div class="panel-actions"><button type="button" data-stay>Continuer la visite</button><button type="button" class="cta" data-restart>Recommencer le voyage</button></div>`,
   (p) => {
     p.querySelector('[data-stay]').onclick = () => closePanel(true);
-    p.querySelector('[data-restart]').onclick = () => { progress = { reached: 0, finished: false, keys: 0 }; saveProgress(progress); renderKeys(); transition(showExterior); };
+    p.querySelector('[data-restart]').onclick = () => { progress = { reached: 0, finished: false, keys: 0 }; saveProgress(progress); renderKeys(); transition(showExterior, DEST.ext()); };
   });
 }
 // petite borne lumineuse (dehors et dans le hall)
@@ -523,10 +576,10 @@ function showHall({ at = null, yaw = 0, arrive = false, door = -1, finale = fals
       }
       d.setTarget(1);
       busy = true; player.enabled = false;
-      setTimeout(() => { busy = false; transition(() => showWorld(d.index)); }, 900);
+      setTimeout(() => { busy = false; transition(() => showWorld(d.index), DEST.world(d.index)); }, 900);
     },
   }));
-  interact.push({ pos: new THREE.Vector3(0, 0, HALL_R - 0.6), r: 2.2, label: () => 'Sortir du musée', act: () => transition(() => showExterior({ from: 'hall' })) });
+  interact.push({ pos: new THREE.Vector3(0, 0, HALL_R - 0.6), r: 2.2, label: () => 'Sortir du musée', act: () => transition(() => showExterior({ from: 'hall' }), DEST.ext()) });
   interact.push({ pos: KIOSK_HALL.clone(), r: 2.2, label: () => 'Ouvrir la borne des défis', act: kioskPanel });
   // vitrine secrète du défi Cyberg, ouverte par une IA via le serveur MCP
   const secret = createSecretVitrine();
@@ -582,7 +635,7 @@ function showWorld(i) {
   const skyMesh = group.children.find((o) => o.material?.isShaderMaterial);
   const interact = [
     { pos: new THREE.Vector3(0, 0, 0), r: 3.6, label: () => `Découvrir « ${c.event} » et relever le défi`, act: () => storyPanel(i) },
-    { pos: new THREE.Vector3(0, 0, 14), r: 2.6, label: () => 'Retour au grand hall', act: () => transition(() => showHall({ door: i })) },
+    { pos: new THREE.Vector3(0, 0, 14), r: 2.6, label: () => 'Retour au grand hall', act: () => transition(() => showHall({ door: i }), DEST.hall()) },
   ];
   const crowd = addCrowd(group, w, interact, WORLD_NPCS[i] || [], { spots: WORLD_SPOTS, lookAt: [new THREE.Vector3(0, 0, 0)], extra: extraVisitors(5), extraChat: ['Incroyable !', `On se croirait en ${c.year}`, 'Regarde le piédestal !', 'Tu as relevé le défi ?'], seed: 11 + i });
   swapStage({ crowd,
@@ -681,7 +734,7 @@ function unlockSecret() {
 function aiGoto(room) {
   if (room === 0) return transition(() => showHall({}));
   const i = room - 1;
-  if (i >= 0 && i < chapters.length && (i <= progress.reached || progress.finished)) { if (!gameEl.hidden) closeGame(false); transition(() => showWorld(i)); showToast(`🤖 Votre IA vous emmène dans la salle ${ROMAN[i]}`); }
+  if (i >= 0 && i < chapters.length && (i <= progress.reached || progress.finished)) { if (!gameEl.hidden) closeGame(false); transition(() => showWorld(i), DEST.world(i)); showToast(`🤖 Votre IA vous emmène dans la salle ${ROMAN[i]}`); }
 }
 function aiSay(name, text) {
   const n = stage?.crowd?.say(name, text, 8);
@@ -760,7 +813,7 @@ function winGame(i) {
 
 document.getElementById('game-close').addEventListener('click', () => closeGame(false));
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !gameEl.hidden && winEl.hidden) closeGame(false); });
-document.getElementById('brand').addEventListener('click', () => transition(() => showExterior({ from: 'start' })));
+document.getElementById('brand').addEventListener('click', () => transition(() => showExterior({ from: 'start' }), DEST.ext()));
 
 /* ---------- Boucle ---------- */
 window.addEventListener('resize', () => {
@@ -774,7 +827,7 @@ const clock = new THREE.Clock();
 let time = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(0.1, clock.getDelta()); time += dt;
-  if (!gameEl.hidden) return;
+  if (!gameEl.hidden || covered) return;
   if (stage) {
     player.update(dt, stage.world || {});
     stage.update(time, dt);
