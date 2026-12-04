@@ -63,7 +63,7 @@ On marche depuis le parvis jusqu'au grand hall. Chaque porte ouvre un monde de s
 
 ### Qualité graphique
 
-Le site démarre toujours en qualité `Basse` pour se charger vite ; le bouton « Qualité » en haut passe à `Moyenne` ou `Haute` (choix mémorisé). Si les images par seconde descendent sous 30, la résolution puis la qualité baissent toutes seules. `?q=haute` dans l'adresse force un niveau. Un seul monde est chargé à la fois et les décors sont instanciés, pour tenir sur un PC modeste. `?monde=3` ouvre directement un monde (pour tester).
+Le site démarre toujours en qualité `Basse` pour se charger vite ; le bouton « Qualité » en haut passe à `Moyenne` ou `Haute` pendant la visite (le choix n'est pas mémorisé : chaque chargement repart en Basse). Si les images par seconde descendent sous 30, la résolution puis la qualité baissent toutes seules. `?q=haute` dans l'adresse force un niveau. Un seul monde est chargé à la fois et les décors sont instanciés, pour tenir sur un PC modeste. `?monde=3` ouvre directement un monde (pour tester).
 
 Chargement rapide :
 - un écran de chargement (logo, vraie progression, anecdotes) s'affiche avant même le code, puis disparaît quand les textures, le ciel et les shaders sont prêts ;

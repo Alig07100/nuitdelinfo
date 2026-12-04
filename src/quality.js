@@ -1,4 +1,4 @@
-// Qualité graphique : basse au départ, réglable par le visiteur (choix mémorisé), et abaissée
+// Qualité graphique : toujours basse au chargement, réglable par le visiteur pendant la visite (non mémorisé), et abaissée
 // d'elle-même si les images par seconde chutent (PC peu puissants, cartes intégrées).
 const KEY = 'portails-qualite';
 export const TIERS = {
@@ -11,7 +11,8 @@ const ORDER = ['basse', 'moyenne', 'haute'];
 function detect(renderer) {
   const url = new URLSearchParams(location.search).get('q');
   if (url && TIERS[url]) return url;
-  try { const saved = localStorage.getItem(KEY); if (saved && TIERS[saved]) return saved; } catch { /* ignore */ }
+  // on ne réutilise plus un ancien choix : chaque visite commence en qualité basse
+  try { localStorage.removeItem(KEY); } catch { /* ignore */ }
   void renderer;
   // on démarre toujours en qualité basse (chargement rapide) ; le visiteur peut monter avec le bouton
   return 'basse';
@@ -26,7 +27,7 @@ export function createQuality(renderer, onChange) {
     renderer.shadowMap.enabled = TIERS[name].shadows;
     onChange?.(TIERS[name], name);
   }
-  q.set = (n, save = true) => { name = n; scale = 1; if (save) { try { localStorage.setItem(KEY, n); } catch { /* ignore */ } } apply(); };
+  q.set = (n, save = true) => { name = n; scale = 1; void save; apply(); };
   q.cycle = () => q.set(ORDER[(ORDER.indexOf(name) + 1) % ORDER.length]);
   // surveillance des performances : au-dessous de 30 i/s, on baisse la résolution puis le niveau
   let frames = 0, acc = 0, grace = 2.5;
