@@ -107,7 +107,9 @@ button { font: inherit; cursor: pointer; }
 .game-kicker { font-family: var(--mono); font-size: .75rem; letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
 #game-title { font-family: var(--display); font-weight: 400; font-size: clamp(1.4rem, 4vw, 2.2rem); }
 .game-actions { display: flex; gap: 8px; }
-.game-actions button.skip { color: #0b0d12; background: #ffd27a; border-color: #ffd27a; font-weight: 600; }
+.game-actions button.skip { color: var(--accent); background: rgba(255,255,255,.04); border-color: var(--accent); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+.game-actions button.skip b { font-size: .66rem; letter-spacing: .14em; padding: 2px 7px; border-radius: 999px; background: var(--accent); color: #0b0d12; }
+.game-actions button.skip:hover, .game-actions button.skip:focus-visible { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: none; }
 .game-actions button { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font-size: .85rem; }
 #game-root { flex: 1; position: relative; overflow: auto; }
 #game-win {
@@ -264,3 +266,4 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin: 0 2px; 
 .chat-log .msg.tool { justify-self: start; padding: 4px 10px; border-radius: 8px; font: 500 .74rem/1.4 var(--mono, ui-monospace, monospace); color: #9ff9ff; background: rgba(0,0,0,.35); border: 1px dashed rgba(159,249,255,.35); max-width: 95%; word-break: break-all; }
 .talk-ia { margin-top: 12px; font-size: .8rem; color: rgba(236,230,216,.6); }
 .talk-ia a { color: var(--accent); }
+.game-actions button.skip[hidden] { display: none; }

@@ -4,7 +4,7 @@ Réponse au sujet 2026 « le musée des réussites de l'Humanité (2006-2046) »
 
 On entre dans le bâtiment du musée par ses grandes portes et l'on arrive dans un grand hall circulaire. Cinq portes de salles, de plus en plus futuristes (portes en bois → portes coulissantes → arche de lumière → anneau → iris de 2046), y sont alignées : on passe de l'une à l'autre avec les flèches (clavier ou boutons) ou en cliquant dessus. Au départ, seule la salle I (le téléphone tactile) est ouverte.
 
-Dans chaque salle (parquet, tableaux, cordons, spots), l'invention est posée au centre, sur un piédestal : au scroll, l'objet 3D tourne et son histoire se dévoile. Un mini-jeu clôt la salle ; le réussir donne la **clé** de la salle suivante (affichée en haut de l'écran), qu'on utilise sur sa porte dans le hall. Un bouton « Passer le mini-jeu » (temporaire) permet de tester tout le parcours.
+Dans chaque salle (parquet, tableaux, cordons, spots), l'invention est posée au centre, sur un piédestal : au scroll, l'objet 3D tourne et son histoire se dévoile. Un mini-jeu clôt la salle ; le réussir donne la **clé** de la salle suivante (affichée en haut de l'écran), qu'on utilise sur sa porte dans le hall. Un bouton « Mode jury · Passer l'épreuve » permet de valider les salles I à IV sans jouer ; la salle V (la bombe Oméga) doit être jouée jusqu'au bout.
 
 ## Lancer
 
@@ -17,7 +17,7 @@ npm run dev     # site, dans un second terminal → http://localhost:5173
 Ou tout en une commande : `npm start` (construit le site et le sert avec le serveur sur http://localhost:3333).
 
 Le site fonctionne aussi sans le serveur : les visiteurs gardent leurs dialogues écrits et le Terminal MCP passe en simulation locale.
-Un bouton jaune « Passer le mini-jeu (temporaire) » permet de sauter chaque défi pendant le développement (à retirer dans `index.html` et `src/main.js`).
+Le bouton « Mode jury · Passer l'épreuve » permet au jury de sauter les défis des salles I à IV ; il est masqué en salle V, où le désamorçage doit être joué jusqu'à l'explosion (`openGame` dans `src/main.js`).
 
 ## Héberger le site
 

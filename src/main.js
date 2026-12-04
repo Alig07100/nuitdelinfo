@@ -693,7 +693,8 @@ async function openGame(i, special = null) {
   gameIndex = i;
   document.getElementById('game-kicker').textContent = special ? special.kicker : `Défi ${ROMAN[i]} · ${c.challenge}`;
   document.getElementById('game-title').textContent = c.event;
-  document.getElementById('game-skip').hidden = false; // TEMPORAIRE : bouton pour passer les mini-jeux
+  // bouton « passer » pour le jury, sauf en salle V : la bombe Oméga doit être jouée jusqu'à l'explosion
+  document.getElementById('game-skip').hidden = c.game === 'bombe';
   winEl.hidden = true;
   gameRoot.innerHTML = '';
   gameEl.hidden = false;
