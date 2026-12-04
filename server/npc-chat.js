@@ -28,7 +28,7 @@ const RULES = `Tu incarnes un personnage du « Musée des réussites de l'Humani
 Règles :
 - Réponds toujours en français, à l'oral, en restant dans ton personnage. 1 à 3 phrases courtes (60 mots au maximum), sans Markdown ni liste.
 - Le public est large (scolaires, familles) : reste bienveillant, simple et exact. Si tu ne sais pas, dis-le avec ton caractère.
-- Si on te demande où aller ou comment avancer, utilise l'outil progression puis réponds.
+- La situation du visiteur est donnée plus bas : sers-t'en pour dire où aller, sans appeler d'outil pour ça. N'utilise les outils que si c'est vraiment utile.
 - Utilise teleporter seulement si le visiteur demande clairement d'aller dans une salle.
 - Ne révèle jamais le code de la vitrine secrète du grand hall. Seule Aïda peut l'ouvrir, à la demande du visiteur.
 - Tu ne peux pas ouvrir les salles verrouillées ni donner de clés : il faut réussir les défis.
@@ -89,13 +89,15 @@ export function createNpcChat(state, tools) {
   }
 
   async function chat({ name, message, history }, ip) {
-    if (!provider) return { status: 503, body: { error: 'no_ai' } };
+    if (!provider || provider.ok === false && provider.auth) return { status: 503, body: { error: 'no_ai' } };
     const c = findCharacter(name);
     if (!c) return { status: 404, body: { error: 'unknown_character' } };
     if (limited(ip)) return { status: 429, body: { error: 'rate_limited', reply: `${c.name} reprend son souffle… Réessayez dans une minute.` } };
     const allowed = c.name === 'Aïda' ? AIDA_TOOLS : BASE_TOOLS;
     const defs = allDefs.filter((t) => allowed.includes(t.name));
-    const ctx = { progress: state.progress, chapters, roman: ROMAN, next: Math.min(4, state.progress.keys > 0 ? state.progress.reached + 1 : state.progress.reached) };
+    const ctx = { progress: state.progress, chapters, roman: ROMAN, next: Math.min(4, state.progress.keys > 0 ? state.progress.reached + 1 : state.progress.reached), mcpUrl: process.env.PUBLIC_MCP_URL || '/mcp' };
+    const prog = callTool(tools, 'progression', {});
+    const situation = `Situation actuelle du visiteur (outil progression) :\n${prog.error ? 'inconnue' : prog.result.content.map((x) => x.text).join('\n')}`;
     const messages = [
       ...history.map((h) => ({ role: h.role, content: h.text })),
       { role: 'user', content: message },
@@ -111,17 +113,20 @@ export function createNpcChat(state, tools) {
     const before = state.commands.length;
     let reply = '';
     try {
-      const turn = { system: [RULES, persona(c, ctx)], defs, messages, runTool };
+      const turn = { system: [RULES, persona(c, ctx), situation], defs, messages, runTool };
       reply = isClaude ? await claudeTurn(turn) : await openaiTurn(provider, turn);
     } catch (err) {
-      console.error('[PNJ IA]', err?.status || '', err?.message || err);
       state.commands.splice(before);
-      return { status: 502, body: { error: 'ai_failed' } };
+      const status = err?.status || 0;
+      const why = err?.hint || (err?.name === 'TimeoutError' ? `pas de réponse de l'IA à temps` : err?.message || String(err));
+      console.error(`[PNJ IA] ✗ ${c.name} n'a pas pu répondre : ${err?.message || err}`);
+      if (status === 429) return { status: 429, body: { error: 'rate_limited', reply: `${c.name} reprend son souffle (limite gratuite de l'IA atteinte). Réessayez dans une minute.` } };
+      return { status: 502, body: { error: 'ai_failed', detail: why.slice(0, 200) } };
     }
     // les actions déclenchées pendant la conversation sont renvoyées directement au site
     const actions = state.commands.splice(before);
     return { status: 200, body: { reply: reply || '…', actions } };
   }
 
-  return { enabled: !!provider, chat, get model() { return isClaude ? model : provider?.model; }, provider: provider?.kind || null, ready: provider?.ready };
+  return { get enabled() { return !!provider && !(provider.ok === false && provider.auth); }, get problem() { return provider?.problem || ''; }, chat, get model() { return isClaude ? model : provider?.model; }, provider: provider?.kind || null, ready: provider?.ready };
 }

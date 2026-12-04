@@ -4,9 +4,11 @@
 // téléporter le visiteur, faire parler un personnage, ouvrir la vitrine secrète.
 // Le site se synchronise par une petite API interne (/api/*).
 // Avec un dossier dist/ (npm run build), ce même serveur sert aussi le site : `npm start` suffit pour héberger.
+import { envInfo } from './env.js'; // en premier : lit .env avant tout le reste
 import http from 'node:http';
 import { randomInt } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -16,7 +18,8 @@ import { createTools, newCode } from '../src/mcp/core.js';
 import { createNpcChat, ChatSchema } from './npc-chat.js';
 
 const PORT = Number(process.env.PORT) || 3333;
-const HOST = process.env.HOST || '127.0.0.1';
+// par défaut : seulement cet ordinateur, en IPv4 ET IPv6 (sous Windows, « localhost » vise souvent ::1)
+const HOSTS = process.env.HOST ? [process.env.HOST] : ['127.0.0.1', '::1'];
 const MAX_BODY = 16 * 1024;
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173')
@@ -97,6 +100,14 @@ const httpServer = http.createServer(async (req, res) => {
     if (url.pathname === '/mcp') {
       if (req.method !== 'POST') return send(res, 405, { jsonrpc: '2.0', error: { code: -32000, message: 'Méthode non autorisée' }, id: null });
       const body = await readJson(req);
+      // tolérance : certains clients (curl, Postman, vieux SDK) n'envoient pas l'en-tête Accept exigé par le SDK
+      const acc = String(req.headers.accept || '');
+      if (!acc.includes('application/json') || !acc.includes('text/event-stream')) {
+        req.headers.accept = 'application/json, text/event-stream';
+        const i = req.rawHeaders.findIndex((h) => h.toLowerCase() === 'accept');
+        if (i >= 0) req.rawHeaders[i + 1] = req.headers.accept; else req.rawHeaders.push('Accept', req.headers.accept);
+      }
+      if (body?.method && body.method !== 'tools/list' && !body.method.startsWith('notifications/')) console.log(`[MCP] ${body.method}${body.params?.name ? ` · ${body.params.name}` : ''}`);
       const server = buildServer();
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on('close', () => { transport.close(); server.close(); });
@@ -133,9 +144,25 @@ const httpServer = http.createServer(async (req, res) => {
   }
 });
 
-httpServer.listen(PORT, HOST, () => {
-  console.log(`Musée des réussites · serveur MCP : http://${HOST}:${PORT}/mcp`);
-  console.log(`Site : http://${HOST}:${PORT}/ (si npm run build a été lancé)`);
-  if (!npc.enabled) console.log('Visiteurs IA : désactivés (aucune clé dans .env), dialogues écrits utilisés');
-  else Promise.resolve(npc.ready).then(() => console.log(`Visiteurs IA : activés (${npc.provider}, ${npc.model})`));
-});
+function start(host, first) {
+  const srv = first ? httpServer : http.createServer(httpServer.listeners('request')[0]);
+  srv.on('error', (err) => {
+    if (!first && (err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT')) return; // pas d'IPv6 : pas grave
+    if (err.code === 'EADDRINUSE') console.error(`✗ Le port ${PORT} est déjà utilisé : un autre serveur du musée tourne sans doute déjà (fermez l'autre terminal), ou lancez avec PORT=3334.`);
+    else console.error(`✗ Impossible d'écouter sur ${host}:${PORT} : ${err.message}`);
+    if (first) process.exit(1);
+  });
+  srv.listen(PORT, host, () => { if (first) ready(); });
+}
+function ready() {
+  const shown = HOSTS.length > 1 ? 'localhost' : HOSTS[0].includes(':') ? `[${HOSTS[0]}]` : HOSTS[0];
+  console.log(`Musée des réussites · serveur MCP : http://${shown}:${PORT}/mcp`);
+  console.log(`Site : http://${shown}:${PORT}/ ${existsSync(DIST) ? '' : '(lancez npm start pour construire le site)'}`);
+  console.log(envInfo.loaded ? `[.env] lu (${envInfo.keys.length} réglage${envInfo.keys.length > 1 ? 's' : ''})` : '[.env] absent');
+  if (!npc.provider) console.log('Visiteurs IA : désactivés (aucune clé dans .env), dialogues écrits utilisés');
+  else {
+    if (npc.provider !== 'claude') console.log(`Visiteurs IA : ${npc.provider}, vérification de la clé…`);
+    Promise.resolve(npc.ready).then(() => console.log(npc.enabled ? `Visiteurs IA : ${npc.problem ? '⚠ activés mais ' + npc.problem : `✓ activés (${npc.provider}, ${npc.model})`}` : `Visiteurs IA : ✗ désactivés (${npc.problem})`));
+  }
+}
+HOSTS.forEach((h, i) => start(h, i === 0));

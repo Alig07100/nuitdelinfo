@@ -156,8 +156,25 @@ Fournisseurs (une seule clé suffit, voir `.env.example`) :
 - Gemini, Groq et Ollama passent par leur API compatible OpenAI (`server/npc-openai.js`). Le modèle est choisi automatiquement au démarrage parmi ceux disponibles avec la clé (`NPC_MODEL` pour le forcer). Avec l'API Claude, le modèle par défaut est `claude-opus-5-5` (`server/npc-chat.js`).
 - Sur les offres gratuites, les messages peuvent servir à améliorer les modèles du fournisseur : n'écrivez pas d'informations personnelles aux personnages.
 - La clé reste sur le serveur, elle n'est jamais envoyée au navigateur, et `.env` n'est pas commité.
-- Sans clé, ou si le fournisseur ne répond pas (limite gratuite atteinte), les visiteurs reprennent automatiquement leurs dialogues écrits.
+- Sans clé valide, ou si le serveur est arrêté, les visiteurs reprennent automatiquement leurs dialogues écrits. Si la limite gratuite est atteinte, le personnage demande d'attendre une minute ; le bouton « Questions écrites » est toujours disponible.
+- Les modèles Gemini réfléchissent avant de répondre, et cette réflexion compte dans la limite de jetons : le serveur demande une réflexion courte (`reasoning_effort: low`) et garde de la marge, sinon la réponse arrive vide.
 - Limites du musée : 15 messages par minute et par adresse IP, 600 par heure au total (`NPC_MAX_PER_HOUR`), messages de 300 caractères au maximum.
+
+#### Si les visiteurs IA ne répondent pas
+
+Au démarrage, le serveur vérifie la clé avec un court message d'essai et l'écrit dans le terminal :
+
+| Message dans le terminal | Que faire |
+|---|---|
+| `✓ prêt avec le modèle …` | Tout va bien. Rechargez la page du site. |
+| `[.env] Pas de fichier .env` | Copiez `.env.example` en `.env` à la racine du projet. |
+| `[.env] Le fichier s'appelle « .env.txt »` | Le Bloc-notes a ajouté `.txt` : renommez le fichier en `.env`. |
+| `✗ clé refusée par Google Gemini` | Recopiez la clé en entier, sans espace ni guillemet, ou créez-en une nouvelle. |
+| `limite gratuite atteinte` | Attendez une minute (ou le lendemain pour la limite par jour). |
+| `n'a pas de quota gratuit` / `modèle … introuvable` | Laissez `NPC_MODEL` vide pour un choix automatique. |
+| `Le port 3333 est déjà utilisé` | Un autre serveur du musée tourne déjà : fermez l'autre terminal. |
+
+Le site doit être ouvert par le serveur (`npm start`, puis http://localhost:3333), ou par `npm run dev` **avec** `npm run mcp` lancé dans un second terminal. Avec `npm run dev` seul, les visiteurs gardent leurs dialogues écrits. Chaque erreur d'un personnage est aussi écrite dans le terminal (`[PNJ IA] ✗ …`).
 
 ### Sécurité
 

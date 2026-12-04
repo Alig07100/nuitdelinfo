@@ -212,62 +212,85 @@ function storyPanel(i) {
 }
 /* ---------- Conversation avec un visiteur ---------- */
 const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-let npcAi = false; // vrai si le serveur a une clé API : les visiteurs répondent librement
-fetch(`${API}api/state`, { cache: 'no-store' }).then((r) => r.json()).then((d) => { npcAi = !!d.npcAi; }).catch(() => {});
+let npcAi = false; // vrai si le serveur a une IA qui marche : les visiteurs répondent librement
+let npcCheck = 0;
+function checkNpcAi() {
+  if (Date.now() - npcCheck < 8000) return Promise.resolve(npcAi);
+  npcCheck = Date.now();
+  return fetch(`${API}api/state`, { cache: 'no-store' }).then((r) => r.json()).then((d) => (npcAi = !!d.npcAi)).catch(() => (npcAi = false));
+}
+checkNpcAi();
 
 function aiTalk(n) {
   const d = n.def;
-  n.talking = true;
   n.aiHistory ||= [];
+  let open = true, fails = 0;
   const quick = d.talk.start.choices.map(([label]) => label).filter((l) => !l.startsWith('Ouvrir'));
   openPanel(`
     <p class="kicker">${esc(d.role || 'Visiteur')} · IA</p>
     <h2>${esc(d.name)}</h2>
     <div class="chat-log" aria-live="polite"></div>
-    <div class="chat-quick">${quick.map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}${d.talk.start.choices.some(([, nx]) => nx === '@terminal') ? '<button type="button" data-term>Ouvrir le Terminal MCP</button>' : ''}</div>
-    <form class="chat-form"><input type="text" maxlength="300" placeholder="Écrivez à ${esc(d.name)}…" aria-label="Votre message" autocomplete="off" /><button type="submit" class="q">Envoyer</button></form>`,
+    <div class="chat-quick">${quick.map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}${d.talk.start.choices.some(([, nx]) => nx === '@terminal') ? '<button type="button" data-term>Ouvrir le Terminal MCP</button>' : ''}<button type="button" data-written>Questions écrites</button></div>
+    <form class="chat-form"><input type="text" maxlength="300" placeholder="Écrivez à ${esc(d.name)}… (Échap pour fermer)" aria-label="Votre message" autocomplete="off" /><button type="submit" class="q">Envoyer</button></form>`,
   (p) => {
-    const log = p.querySelector('.chat-log'), input = p.querySelector('input'), form = p.querySelector('form');
+    const log = p.querySelector('.chat-log'), input = p.querySelector('input'), form = p.querySelector('form'), sendBtn = form.querySelector('button');
     const add = (who, text) => { const el = document.createElement('p'); el.className = `msg ${who}`; el.textContent = text; log.append(el); log.scrollTop = log.scrollHeight; return el; };
     if (!n.aiHistory.length) add('npc', typeof d.talk.start.text === 'function' ? d.talk.start.text({ progress, chapters, roman: ROMAN, next: Math.max(0, guideDoor()), mcpUrl: MCP_PUBLIC }) : d.talk.start.text);
     for (const h of n.aiHistory) add(h.role === 'user' ? 'me' : 'npc', h.text);
     let busyChat = false;
+    const setBusy = (v) => { busyChat = v; sendBtn.disabled = v; p.querySelectorAll('[data-q]').forEach((b) => { b.disabled = v; }); };
+    const written = () => { if (!open) return; npcAi = false; npcCheck = Date.now(); talkPanel(n, true); };
     const ask = async (text) => {
       text = text.trim().slice(0, 300);
       if (!text || busyChat) return;
-      busyChat = true; input.value = '';
+      setBusy(true); input.value = '';
       add('me', text);
-      const wait = add('npc wait', `${d.name} réfléchit…`);
+      const wait = add('npc wait', `${d.name} réfléchit`);
+      let dots = 0; const anim = setInterval(() => { wait.textContent = `${d.name} réfléchit${'.'.repeat(1 + (dots++ % 3))}`; }, 400);
+      const ctrl = new AbortController(); const tmo = setTimeout(() => ctrl.abort(), 60000);
+      let r = null, data = {};
       try {
-        const r = await fetch(`${API}api/npc-chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: d.name, message: text, history: n.aiHistory.slice(-12) }) });
-        const data = await r.json().catch(() => ({}));
-        if (r.status === 503 || (!r.ok && !data.reply)) throw new Error(data.error || 'ai');
-        wait.remove();
+        r = await fetch(`${API}api/npc-chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: d.name, message: text, history: n.aiHistory.slice(-12) }), signal: ctrl.signal });
+        data = await r.json().catch(() => ({}));
+      } catch { /* serveur arrêté ou délai dépassé */ }
+      clearTimeout(tmo); clearInterval(anim); wait.remove();
+      if (!open) return;
+      if (r?.ok && data.reply) {
+        fails = 0;
         add('npc', data.reply);
         n.aiHistory.push({ role: 'user', text }, { role: 'assistant', text: String(data.reply).slice(0, 600) });
-        n.p && n.bubble && (n.bubble.visible = false);
         for (const a of data.actions || []) {
-          if (a.type === 'goto') { setTimeout(() => { closePanel(true); aiGoto(a.room); }, 1600); }
+          if (a.type === 'goto') { setTimeout(() => { if (open) closePanel(true); aiGoto(a.room); }, 1600); }
           else if (a.type === 'say') aiSay(a.name, a.text);
           else if (a.type === 'vitrine') aiVitrine();
         }
-      } catch {
-        wait.remove();
-        npcAi = false;
-        add('npc', `(${d.name} n'a plus de cerveau IA pour l'instant : on repasse aux questions écrites.)`);
-        setTimeout(() => talkPanel(n), 1400);
-      } finally { busyChat = false; input.focus(); }
+      } else if (r?.status === 429 && data.reply) {
+        add('npc wait', data.reply);
+      } else if (!r || r.status === 503 || (!r.ok && !data.error)) {
+        add('npc wait', r?.status === 503 ? `(${d.name} n'a pas d'IA sur ce serveur : on passe aux questions écrites.)` : '(Le serveur du musée ne répond pas : on passe aux questions écrites.)');
+        setBusy(false); setTimeout(written, 1600); return;
+      } else {
+        fails++;
+        add('npc wait', `(${d.name} n'a pas pu répondre${data.detail ? ` : ${data.detail}` : ''}. Réessayez, ou choisissez « Questions écrites ».)`);
+        if (fails >= 2) { setBusy(false); setTimeout(written, 2200); return; }
+      }
+      setBusy(false); input.focus({ preventScroll: true });
     };
     form.addEventListener('submit', (e) => { e.preventDefault(); ask(input.value); });
     p.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => ask(b.dataset.q); });
+    p.querySelector('[data-written]').onclick = written;
     p.querySelector('[data-term]')?.addEventListener('click', () => { closePanel(); openTerminal(); });
     setTimeout(() => input.focus({ preventScroll: true }), 50);
-  }, () => { n.talking = false; });
+  }, () => { open = false; n.talking = false; });
   n.talking = true;
 }
-function talkPanel(n) {
+function talkPanel(n, forceWritten) {
   const d = n.def;
-  if (npcAi) return aiTalk(n);
+  if (!forceWritten) {
+    if (npcAi) return aiTalk(n);
+    // le serveur a peut-être été lancé après le site : on revérifie en arrière-plan
+    checkNpcAi(); // prise en compte à la prochaine conversation
+  }
   n.talking = true;
   const ctx = { progress, chapters, roman: ROMAN, next: Math.max(0, guideDoor()), mcpUrl: MCP_PUBLIC };
   const render = (id) => {

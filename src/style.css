@@ -235,6 +235,8 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin: 0 2px; 
 .chat-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .chat-quick button { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: .85rem; cursor: pointer; }
 .chat-quick button:hover, .chat-quick button:focus-visible { border-color: var(--accent); outline: none; }
+.chat-quick button:disabled, .chat-form button:disabled { opacity: .45; cursor: wait; }
+.chat-quick [data-written] { border-style: dashed; opacity: .8; }
 .chat-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .chat-form input { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.35); color: var(--ink); font: inherit; min-width: 0; }
 .chat-form input:focus { outline: 2px solid var(--accent); }
