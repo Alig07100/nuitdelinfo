@@ -123,6 +123,16 @@ function doorIris() {
   return { group: g, open: (o) => petals.forEach((a) => { a.position.x = o * (CR + 0.2); a.rotation.z = o * 0.6; a.scale.setScalar(1 - o * 0.3); }) };
 }
 const BUILDERS = { portes: doorWood, coulissantes: doorSliding, arche: doorArch, anneau: doorRing, vortex: doorIris };
+// Porte isolée (dans les mondes) : même style que dans le hall, grande ouverte, avec sa plaque
+export function createDoorFrame(style, text = 'RETOUR AU MUSÉE', sub = 'Le grand hall') {
+  const d = (BUILDERS[style] || doorWood)();
+  d.open(1);
+  const g = new THREE.Group(); g.add(d.group);
+  const pl = plaque(text, sub, '#4a3a24'); pl.position.set(0, DH + 1.05, 0.08); g.add(pl);
+  const back = pl.clone(); back.rotation.y = Math.PI; back.position.z = -0.43; g.add(back);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
 
 function plaque(text, sub, color) {
   return new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.62), new THREE.MeshStandardMaterial({

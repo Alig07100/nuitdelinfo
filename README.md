@@ -40,6 +40,27 @@ npm run preview    # pour vérifier le build en local
 3. HTTPS : `sudo certbot --nginx -d votre-domaine`.
 4. Facultatif, serveur MCP sur la même machine : `ALLOWED_ORIGINS=https://votre-domaine npm run mcp` (à garder actif avec `pm2` ou un service systemd), puis décommentez les deux blocs `location` de `deploy/nginx.conf`.
 
+## Commandes
+
+- `Z` `Q` `S` `D` (ou `W` `A` `S` `D`, ou les flèches) : se déplacer, `Maj` pour courir
+- Souris : regarder (clic dans la scène pour capturer la souris, `Échap` pour la libérer)
+- `E` ou clic : interagir avec une porte, un piédestal ou la borne des défis
+- Écran tactile : glisser à gauche pour marcher, à droite pour regarder
+
+On marche depuis le parvis jusqu'au grand hall. Chaque porte ouvre un monde de son époque, de plus en plus futuriste ; l'invention est sur un piédestal au centre et le mini-jeu se lance depuis ce piédestal. Une borne des défis (dehors et dans le hall) permet de rejouer les mini-jeux déjà débloqués.
+
+| Monde | Décor |
+|---|---|
+| I · 2007 | Parc avec arbres, étangs, bancs, fleurs et oiseaux |
+| II · 2022 | Ville avec immeubles, rues, feux, voitures classiques et panneau ChatGPT |
+| III · 2024 | Mégapole à la chinoise au crépuscule : tours torsadées et néons, autoroute circulaire, voitures électriques de luxe |
+| IV · 2039 | Tours vitrées végétalisées, passerelles, voitures volantes, train maglev |
+| V · 2046 | Anneau géant, tours de cristal, îles flottantes, essaim de drones, ascenseur spatial |
+
+### Qualité graphique
+
+Le site détecte la carte graphique et choisit une qualité (`Basse`, `Moyenne`, `Haute`). Si les images par seconde descendent sous 30, la résolution puis la qualité baissent toutes seules. Le bouton « Qualité » en haut permet de forcer un niveau, et `?q=basse` dans l'adresse aussi. Un seul monde est chargé à la fois et les décors sont instanciés, pour tenir sur un PC modeste. `?monde=3` ouvre directement un monde (pour tester).
+
 ## Parcours
 
 | Salle | Année | Invention | Objet 3D | Portail | Défi | Mini-jeu |
@@ -115,6 +136,9 @@ Puis l'enregistrer dans `src/games/index.js` et le référencer par `game` dans 
 ## Structure
 
 - `src/main.js` : rendu, étapes (extérieur, grand hall, salle), clés, transitions, mini-jeux
+- `src/player.js` : déplacement à la première personne (clavier, souris, tactile, collisions)
+- `src/quality.js` : niveaux de qualité et baisse automatique
+- `src/worlds/` : les 5 mondes derrière les portes (`kit.js` : ciel, façades, arbres et trafic instanciés)
 - `src/world/hall.js` : le grand hall et ses 5 portes de salles
 - `src/world/portals.js` : les 5 portails procéduraux
 - `src/world/objects.js` : les 5 objets 3D des chapitres

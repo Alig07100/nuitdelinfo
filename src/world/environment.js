@@ -1,3 +1,4 @@
+import { trees as simpleTrees } from '../worlds/kit.js';
 import * as THREE from 'three';
 import { texture } from './assets.js';
 
@@ -30,7 +31,7 @@ function skyDome(top, horizon) {
 }
 
 // Herbe : brins fins instanciés, plus sombres à la base, qui ondulent au vent
-function grass(count = 30000) {
+export function grass(count = 30000, { inner = 2.2, outer = 30, exclude = (x, z) => (Math.abs(x) < 12 && z < 6.4 && z > -19) || (Math.abs(x) < 1.9 && z > 0) } = {}) {
   const blade = new THREE.PlaneGeometry(0.035, 0.5, 1, 4);
   blade.translate(0, 0.25, 0);
   const pos = blade.attributes.position;
@@ -58,10 +59,10 @@ function grass(count = 30000) {
   const up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion();
   for (let i = 0; i < count; i++) {
     do {
-      const r = 2.2 + Math.pow(Math.random(), 0.8) * 30;
+      const r = inner + Math.pow(Math.random(), 0.8) * (outer - inner);
       const a = Math.random() * Math.PI * 2;
       p.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-    } while ((Math.abs(p.x) < 12 && p.z < 6.4 && p.z > -19) || (Math.abs(p.x) < 1.9 && p.z > 0)); // ni sous le musée ni sur le chemin
+    } while (exclude(p.x, p.z)); // ni sous le musée ni sur le chemin
     q.setFromAxisAngle(up, Math.random() * Math.PI * 2);
     tilt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (Math.random() - 0.5) * 0.5);
     q.multiply(tilt);
@@ -75,8 +76,8 @@ function grass(count = 30000) {
 }
 
 // Arbres réalistes générés avec EZ-Tree (chargé à la demande)
-function addRealTrees(group, updaters) {
-  const spots = [[-15, -3, 9], [-18, 5, 11], [15.5, -4, 10], [18, 4, 12], [-21, -12, 13], [21, -13, 12], [-10, 12, 7], [11, 13, 8], [-25, 10, 12], [26, 9, 13], [-28, -20, 13], [29, -22, 12]];
+export const TREE_SPOTS = [[-15, -3, 9], [-18, 5, 11], [15.5, -4, 10], [18, 4, 12], [-21, -12, 13], [21, -13, 12], [-10, 12, 7], [11, 13, 8], [-25, 10, 12], [26, 9, 13], [-28, -20, 13], [29, -22, 12]];
+export function addRealTrees(group, updaters, spots = TREE_SPOTS) {
   import('@dgreenheck/ez-tree').then(({ Tree }) => {
     const variants = ['Oak Medium', 'Ash Medium', 'Oak Large'].map((preset, k) => {
       const t = new Tree();
@@ -113,7 +114,7 @@ function tree(x, z, scale = 1) {
   return g;
 }
 
-export function createEnvironment(i, { floor = true } = {}) {
+export function createEnvironment(i, { floor = true, grassCount = 30000, realTrees = true, shadowMap = 2048, shadows = true } = {}) {
   const e = eras[i];
   const group = new THREE.Group();
   const updaters = [];
@@ -131,16 +132,17 @@ export function createEnvironment(i, { floor = true } = {}) {
 
     if (e.kind === 'prairie') {
       const sun = new THREE.DirectionalLight(0xffe2b0, 1.7); sun.position.set(-12, 16, 10);
-      sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+      sun.castShadow = shadows; sun.shadow.mapSize.set(shadowMap, shadowMap); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
       Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 60 });
       group.add(sun); group.add(sun.target);
       group.add(new THREE.HemisphereLight(0xbfd8ff, 0x4f6a2a, 0.25));
-      const gr = grass(); group.add(gr.mesh);
+      const gr = grass(grassCount || 1); gr.mesh.visible = grassCount > 0; group.add(gr.mesh);
       updaters.push((t) => { gr.uniforms.uTime.value = t; });
       // chemin de terre
       const path = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 14), new THREE.MeshStandardMaterial({ color: 0xb3a58a, roughness: 1 }));
       path.receiveShadow = true; path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, 12); group.add(path);
-      addRealTrees(group, updaters);
+      if (realTrees) addRealTrees(group, updaters);
+      else group.add(simpleTrees(TREE_SPOTS.map(([x, z, h]) => [x, z, h / 4.2])));
       // fleurs
       const flowerCols = [0xffffff, 0xffd84a, 0xff7aa8, 0xb68cff];
       for (let k = 0; k < 140; k++) {

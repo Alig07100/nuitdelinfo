@@ -6,13 +6,15 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { chapters } from './chapters/chapters.js';
 import { createPortal } from './world/portals.js';
 import { createObject } from './world/objects.js';
-import { createEnvironment, eras } from './world/environment.js';
-import { createMuseumRoom } from './world/museum.js';
-import { createHall } from './world/hall.js';
+import { createEnvironment, eras, TREE_SPOTS } from './world/environment.js';
+import { createHall, createDoorFrame, DOOR_ANGLES, HALL_R } from './world/hall.js';
+import { createWorld } from './worlds/index.js';
 import { loadSky } from './world/assets.js';
 import { games } from './games/index.js';
 import { loadProgress, saveProgress } from './progress.js';
 import { startBridge, pushProgress } from './bridge.js';
+import { createQuality } from './quality.js';
+import { createPlayer } from './player.js';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
@@ -42,42 +44,55 @@ function createPedestal(c, roman, top) {
   plaque.position.set(0, top - 0.45, 0.63); g.add(plaque);
   return g;
 }
-const isMobile = () => window.innerWidth < 760;
 
 /* ---------- Rendu ---------- */
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
-renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 120);
-camera.position.set(0, 1.7, 13);
-scene.add(new THREE.HemisphereLight(0x9fb3c8, 0x1a140f, 0.7));
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1400);
+const globalHemi = new THREE.HemisphereLight(0x9fb3c8, 0x1a140f, 0.7);
+scene.add(globalHemi);
 
-// rendu multi-échantillonné (anti-crénelage) même avec le post-traitement
-const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 });
-const composer = new EffectComposer(renderer, rt);
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.5, 0.92);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
+let composer = null, bloom = null;
+function ensureComposer() {
+  if (composer) return;
+  const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.3, 0.5, 0.92);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+}
+let bloomStrength = 0.1;
+const setBloom = (v) => { bloomStrength = v; if (bloom) bloom.strength = v; };
 
 /* ---------- État ---------- */
-const scrollEl = document.getElementById('scroll');
+const ui = document.getElementById('scroll');
 const flash = document.getElementById('flash');
 const progressNav = document.getElementById('progress');
 const keysEl = document.getElementById('keys');
+const promptEl = document.getElementById('prompt');
+const qualityBtn = document.getElementById('quality');
 let progress = loadProgress();
-let stage = null; // { mode, index, group, update(p, t), dispose() }
+let stage = null; // { mode, index, group, world, interact[], update(t, dt), rebuild() }
 let busy = false;
-const mouse = new THREE.Vector2();
-const camTarget = new THREE.Vector3(0, 1.7, 13);
+const player = createPlayer(camera, canvas);
+if (import.meta.env.DEV) window.__game = { player, camera, get stage() { return stage; } };
+
+const Q = createQuality(renderer, (s, name) => {
+  qualityBtn.textContent = `Qualité : ${s.label}`;
+  qualityBtn.title = 'Changer la qualité graphique (automatique au départ)';
+  if (s.bloom) ensureComposer();
+  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(window.innerWidth, window.innerHeight); }
+  void name;
+});
+qualityBtn.addEventListener('click', () => { Q.cycle(); if (stage?.rebuild) transition(stage.rebuild); });
 
 function disposeTree(obj) {
   obj.traverse((o) => {
@@ -88,24 +103,7 @@ function disposeTree(obj) {
 }
 
 let sky = null;
-loadSky(renderer).then((s) => { sky = s; if (s) { scene.environment = s.environment; scene.environmentIntensity = 0.45; if (stage?.mode === 'exterior') setEra(0); } });
-
-function setEra(i) {
-  document.body.dataset.era = String(i);
-  const e = eras[Math.min(i, eras.length - 1)];
-  scene.background = new THREE.Color(e.bg);
-  scene.backgroundIntensity = 1;
-  if (i === 0 && sky) { scene.background = sky.background; scene.backgroundIntensity = 0.9; }
-  scene.fog = new THREE.FogExp2(e.fog, e.density);
-  bloom.strength = e.bloom;
-  renderer.toneMappingExposure = e.exposure ?? 1.1;
-  scene.environmentIntensity = 0.45;
-}
-
-function scrollProgress() {
-  const max = document.documentElement.scrollHeight - window.innerHeight;
-  return max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-}
+loadSky(renderer).then((s) => { sky = s; if (s && stage?.mode === 'exterior') { scene.environment = s.environment; scene.background = s.background; scene.backgroundIntensity = 0.9; } });
 
 function renderNav() {
   progressNav.innerHTML = '';
@@ -117,8 +115,8 @@ function renderNav() {
     b.disabled = !unlocked;
     b.title = unlocked ? `Salle ${ROMAN[i]} · ${c.year} · ${c.event}` : 'Salle verrouillée';
     if (i < progress.reached || progress.finished) b.classList.add('done');
-    if (stage && stage.index === i && stage.mode !== 'exterior') b.classList.add('current');
-    b.addEventListener('click', () => unlocked && transition(() => showHall(i)));
+    if (stage && stage.mode === 'world' && stage.index === i) b.classList.add('current');
+    b.addEventListener('click', () => unlocked && transition(() => showWorld(i)));
     progressNav.append(b);
   });
 }
@@ -127,33 +125,122 @@ function renderNav() {
 async function transition(fn) {
   if (busy) return;
   busy = true;
-  flash.style.transition = 'opacity .45s ease';
+  player.enabled = false;
+  flash.style.transition = 'opacity .4s ease';
   flash.style.opacity = '1';
-  await new Promise((r) => setTimeout(r, 480));
+  await new Promise((r) => setTimeout(r, 420));
   closeGame(true);
+  closePanel();
   fn();
-  window.scrollTo(0, 0);
   await new Promise((r) => setTimeout(r, 120));
   flash.style.opacity = '0';
-  await new Promise((r) => setTimeout(r, 450));
+  await new Promise((r) => setTimeout(r, 380));
   busy = false;
+  player.enabled = true;
 }
 
 function swapStage(next) {
   if (stage) { scene.remove(stage.group); stage.dispose?.(); disposeTree(stage.group); }
   stage = next;
   scene.add(stage.group);
+  Q.resetGrace();
   renderNav();
   pushProgress({ ...progress, mode: stage.mode, chapter: stage.index + 1 });
 }
 
-/* ---------- Constantes du hall ---------- */
-const HALL_CAM = new THREE.Vector3(0, 1.7, 2.5);       // point de vue au centre du hall
-const HALL_POS_EXT = new THREE.Vector3(0, 0.77, -11);  // le hall derrière la façade, vu de dehors
-const ROOM_OFF = new THREE.Vector3(0, 1.98, -10.9);    // salle placée derrière une porte du hall
-const HALL_EXPOSURE = 0.9, HALL_ENV = 0.2;
-const sstep = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+/* ---------- Interactions (touche E ou clic) ---------- */
+let current = null;
+const tmp = new THREE.Vector3();
+function updatePrompt() {
+  current = null;
+  if (!stage?.interact || !player.enabled) { promptEl.hidden = true; return; }
+  const f = player.forward();
+  let best = Infinity;
+  for (const it of stage.interact) {
+    tmp.set(it.pos.x - player.pos.x, 0, it.pos.z - player.pos.z);
+    const d = tmp.length();
+    if (d > it.r) continue;
+    const facing = d < 1.2 || tmp.normalize().dot(f) > 0.35;
+    if (facing && d < best) { best = d; current = it; }
+  }
+  const label = current?.label();
+  if (!label) { current = null; promptEl.hidden = true; return; }
+  promptEl.hidden = false;
+  promptEl.innerHTML = `<kbd>E</kbd> ${label}`;
+  promptEl.classList.toggle('disabled', !!current.locked?.());
+}
+player.onAct = () => { if (!busy && current && !current.locked?.()) current.act(); };
+promptEl.addEventListener('click', () => player.onAct());
 
+/* ---------- Panneau (histoire, borne des défis, fin) ---------- */
+let panel = null;
+function openPanel(html, wire) {
+  closePanel();
+  player.enabled = false;
+  panel = document.createElement('section');
+  panel.className = 'panel';
+  panel.setAttribute('role', 'dialog');
+  panel.innerHTML = `<div class="panel-card">${html}<button type="button" class="panel-x" aria-label="Fermer">✕</button></div>`;
+  ui.append(panel);
+  panel.querySelector('.panel-x').onclick = () => closePanel(true);
+  wire?.(panel);
+  panel.querySelector('.cta, button')?.focus({ preventScroll: true }); panel.querySelector('.panel-card').scrollTop = 0;
+}
+function closePanel(resume) {
+  if (!panel) return;
+  panel.remove(); panel = null;
+  if (resume) player.enabled = true;
+}
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panel) closePanel(true); });
+
+function storyPanel(i) {
+  const c = chapters[i];
+  openPanel(`
+    <p class="kicker">Salle ${ROMAN[i]} · ${c.year}</p>
+    <h2>${c.event}</h2>
+    <div class="story">${c.steps.map((s) => `<article class="card"><p class="year">${s.year}</p><h3>${s.title}</h3><p>${s.text}</p></article>`).join('')}</div>
+    <div class="panel-actions"><button type="button" class="cta" data-play>🎮 Relever le défi · ${c.challenge}</button></div>`,
+  (p) => { p.querySelector('[data-play]').onclick = () => { closePanel(); openGame(i); }; });
+}
+function kioskPanel() {
+  openPanel(`
+    <p class="kicker">Borne des défis</p>
+    <h2>Choisissez un mini-jeu</h2>
+    <p class="muted">Les défis des salles déjà ouvertes peuvent être rejoués ici.</p>
+    <ul class="kiosk">${chapters.map((c, i) => { const ok = i <= progress.reached || progress.finished; return `<li class="${ok ? '' : 'off'}"><span><b>Salle ${ROMAN[i]} · ${c.year}</b>${c.event}<small>${c.challenge}</small></span><button type="button" data-g="${i}" ${ok ? '' : 'disabled'}>${ok ? 'Jouer' : '🔒'}</button></li>`; }).join('')}</ul>`,
+  (p) => p.querySelectorAll('[data-g]').forEach((b) => { b.onclick = () => { closePanel(); openGame(Number(b.dataset.g)); }; }));
+}
+function finalePanel() {
+  openPanel(`
+    <p class="kicker">Fin de la visite</p>
+    <h2>Le musée vous remercie</h2>
+    <p class="muted">Des premiers écrans tactiles jusqu'à 2046, vous avez ouvert toutes les salles. À vous de construire la suite.</p>
+    <ul class="recap">${chapters.map((c) => `<li><b>${c.year}</b><span>${c.event}</span></li>`).join('')}</ul>
+    <div class="panel-actions"><button type="button" data-stay>Continuer la visite</button><button type="button" class="cta" data-restart>Recommencer le voyage</button></div>`,
+  (p) => {
+    p.querySelector('[data-stay]').onclick = () => closePanel(true);
+    p.querySelector('[data-restart]').onclick = () => { progress = { reached: 0, finished: false, keys: 0 }; saveProgress(progress); renderKeys(); transition(showExterior); };
+  });
+}
+// petite borne lumineuse (dehors et dans le hall)
+function kiosk() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.1, 0.45), new THREE.MeshStandardMaterial({ color: 0x2a2f38, metalness: 0.6, roughness: 0.35 }));
+  base.position.y = 0.55; g.add(base);
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 192; const x = cv.getContext('2d');
+  x.fillStyle = '#0d1420'; x.fillRect(0, 0, 256, 192); x.fillStyle = '#ffc46b'; x.font = '700 34px Inter, sans-serif'; x.textAlign = 'center';
+  x.fillText('DÉFIS', 128, 80); x.font = '500 22px Inter, sans-serif'; x.fillStyle = '#e2dccd'; x.fillText('Appuyez sur E', 128, 130);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.46), new THREE.MeshBasicMaterial({ map: t }));
+  scr.position.set(0, 1.3, 0.05); scr.rotation.x = -0.35; g.add(scr);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.56, 0.06), base.material); frame.position.set(0, 1.3, 0.01); frame.rotation.x = -0.35; g.add(frame);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+
+/* ---------- Le hall ---------- */
+const HALL_POS_EXT = new THREE.Vector3(0, 0.77, -11);  // le hall derrière la façade, vu de dehors
+const HALL_EXPOSURE = 0.9, HALL_ENV = 0.2;
 function doorState(d) {
   if (progress.finished || d <= progress.reached) return 'open';
   if (d === progress.reached + 1 && progress.keys > 0) return 'key';
@@ -162,14 +249,13 @@ function doorState(d) {
 const guideDoor = () => (progress.finished ? -1 : progress.keys > 0 ? Math.min(4, progress.reached + 1) : progress.reached);
 const doorLook = (door, out) => door.root.localToWorld(out.set(0, 1.7, 0));
 const applyLocks = (hall) => hall.doors.forEach((d) => d.setLocked(doorState(d.index) !== 'open'));
-
 function renderKeys() {
   const has = progress.keys > 0 && !progress.finished && progress.reached < 4;
   keysEl.hidden = !has;
   if (has) keysEl.textContent = `🔑 Clé de la salle ${ROMAN[progress.reached + 1]}`;
 }
 
-/* ---------- Étape : l'extérieur, on entre dans le musée ---------- */
+/* ---------- Étape : dehors, devant le musée ---------- */
 function vestibule() {
   const v = new THREE.Group();
   const wall = new THREE.MeshStandardMaterial({ color: 0xe2d8c4, roughness: 0.85 });
@@ -182,334 +268,205 @@ function vestibule() {
   return v;
 }
 
-function showExterior() {
-  setEra(0);
+
+function showExterior({ from = 'start' } = {}) {
+  const e0 = eras[0];
+  document.body.dataset.era = '0';
+  scene.background = sky ? sky.background : new THREE.Color(e0.bg);
+  scene.backgroundIntensity = 0.9;
+  scene.environment = sky ? sky.environment : null;
+  scene.environmentIntensity = 0.45;
+  scene.fog = new THREE.FogExp2(e0.fog, e0.density * 0.7);
+  renderer.toneMappingExposure = e0.exposure;
+  setBloom(e0.bloom);
+  globalHemi.intensity = 0.7;
+  const S = Q.s;
   const group = new THREE.Group();
   const portal = createPortal('portes');
   group.add(portal.group);
-  const env = createEnvironment(0);
+  const env = createEnvironment(0, { grassCount: S.grass, realTrees: S.realTrees, shadowMap: S.shadowMap, shadows: S.shadows });
   group.add(env.group);
-  // le grand hall est vraiment derrière les portes du bâtiment : on y entre sans coupure
   const hall = createHall(chapters, ROMAN, { entranceOpen: true });
   hall.group.position.copy(HALL_POS_EXT);
-  hall.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  if (S.shadows) hall.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   group.add(hall.group, vestibule());
+  const k = kiosk(); k.position.set(3.2, 0, 13); k.rotation.y = -0.5; group.add(k);
   group.updateMatrixWorld(true);
   applyLocks(hall);
-  const focus = Math.min(progress.reached, 4);
   hall.setGuide(guideDoor());
-  scrollEl.innerHTML = `
-    <section class="screen top">
-      <p class="kicker">Nuit de l'Info 2026 · Retour de 2046</p><h1>Le Musée des réussites</h1>
-      <p class="lede">Projeté vingt ans dans le futur, vous en avez rapporté les plus belles inventions de l'Humanité. Dans le grand hall, cinq salles vous attendent : seule la première est ouverte. Réussissez le défi de chaque salle pour gagner la clé de la suivante.</p>
-      <p class="hint">Faites défiler pour entrer ↓</p>
-    </section>
-    <section class="spacer"></section>`;
-  camera.fov = isMobile() ? 70 : 55; camera.updateProjectionMatrix();
-  const endCam = HALL_CAM.clone().add(HALL_POS_EXT);
-  // on arrive en regardant droit devant ; le hall oriente ensuite le regard vers la bonne porte
-  const endLook = endCam.clone().add(new THREE.Vector3(0, 0, -8));
-  const start = new THREE.Vector3(0, 2.4, 26);
-  const crossE = (start.z - 0.35) / (start.z - endCam.z); // moment où l'on franchit la porte du bâtiment
-  const e0 = eras[0];
-  camera.position.copy(start);
-  camTarget.copy(start);
-  const look = new THREE.Vector3(), ahead = new THREE.Vector3();
+  portal.update(0, 1); // les grandes portes du bâtiment sont ouvertes
+  const HZ = HALL_POS_EXT.z;
+  const world = {
+    colliders: [
+      { minX: 1.75, maxX: 11.6, minZ: -0.1, maxZ: 0.5 }, { minX: -11.6, maxX: -1.75, minZ: -0.1, maxZ: 0.5 },
+      { minX: 6.5, maxX: 11.6, minZ: 3.4, maxZ: 3.9 }, { minX: -11.6, maxX: -6.5, minZ: 3.4, maxZ: 3.9 },
+      ...[-7.8, -5.2, -2.6, 2.6, 5.2, 7.8].map((x) => ({ x, z: 2.7, r: 0.55 })),
+      { x: 3.2, z: 13, r: 0.5 },
+      ...TREE_SPOTS.map(([x, z]) => ({ x, z, r: 0.6 })),
+    ],
+    constrain(p) {
+      if (p.z < 0.5 && p.z > -2.2) p.x = Math.max(-1.85, Math.min(1.85, p.x)); // vestibule
+      if (p.z <= -1.6 && p.z > -2.6) p.x = Math.max(-1.0, Math.min(1.0, p.x));  // porte du hall
+      if (p.z <= -2.6) { const dx = p.x, dz = p.z - HZ, d = Math.hypot(dx, dz); if (d > 8.3) { p.x = dx * 8.3 / d; p.z = HZ + dz * 8.3 / d; } }
+      p.x = Math.max(-45, Math.min(45, p.x)); p.z = Math.min(45, p.z);
+      if (p.z < 0.5 && Math.abs(p.x) > 11.6) p.z = 0.5;
+    },
+    heightAt(x, z) {
+      if (z < 0.5) return 0.77;
+      if (Math.abs(x) < 6.5 && z >= 3.65 && z < 5.95) return 0.75 * (5.95 - z) / 2.3;
+      if (Math.abs(x) < 11.6 && z < 3.65) return 0.75;
+      return 0;
+    },
+  };
+  if (from === 'hall') player.place(0, 0.77, -0.5, Math.PI); else player.place(0, 0, 24, 0);
   swapStage({
-    mode: 'exterior', index: 0, group,
-    update(p, t) {
-      const e = p * p * (3 - 2 * p);
-      camTarget.lerpVectors(start, endCam, e);
-      camTarget.x += mouse.x * 0.4 * (1 - e);
-      camTarget.y += mouse.y * 0.2 * (1 - e);
-      const dt = Math.min(0.1, t - (this.lastT ?? t)); this.lastT = t;
-      camera.position.lerp(camTarget, 1 - Math.exp(-dt * 5));
-      ahead.set(camera.position.x, 4.6 - e * 2.2, camera.position.z - 8);
-      look.lerpVectors(ahead, endLook, sstep(crossE - 0.2, crossE + 0.15, e));
-      camera.lookAt(look);
-      // en entrant, l'éclairage glisse vers celui du hall
-      const inK = sstep(crossE - 0.12, crossE + 0.08, e);
-      renderer.toneMappingExposure = THREE.MathUtils.lerp(e0.exposure ?? 1.1, HALL_EXPOSURE, inK);
-      scene.environmentIntensity = THREE.MathUtils.lerp(0.45, HALL_ENV, inK);
-      bloom.strength = THREE.MathUtils.lerp(e0.bloom, 0.05, inK);
-      if (scene.fog) scene.fog.density = e0.density * (1 - inK);
+    mode: 'exterior', index: 0, group, world, rebuild: () => showExterior({ from }),
+    interact: [{ pos: new THREE.Vector3(3.2, 0, 13), r: 2.4, label: () => 'Ouvrir la borne des défis', act: kioskPanel }],
+    update(t) {
+      env.update(t); hall.updateGuide(t);
+      // on éclaire le hall à mesure qu'on s'en approche
+      const inK = THREE.MathUtils.clamp((0.5 - player.pos.z) / 3, 0, 1);
       hall.setLight(0.25 + 0.75 * inK);
-      portal.update(t, e + 0.2); env.update(t); hall.updateGuide(t);
-      if (!busy && p > 0.995 && camera.position.distanceTo(endCam) < 0.1) { busy = true; showHall(focus, { arrive: true }); window.scrollTo(0, 0); busy = false; }
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(e0.exposure, HALL_EXPOSURE, inK);
+      if (scene.fog) scene.fog.density = e0.density * 0.7 * (1 - inK);
+      if (!busy && player.pos.z < -3.4) {
+        // on est dans le hall : on passe à l'étape du hall sans coupure
+        const p = player.pos.clone().sub(HALL_POS_EXT);
+        showHall({ at: p, yaw: player.yaw, arrive: true });
+      }
     },
   });
+  if (from === 'start') showHelp();
 }
 
-/* ---------- Étape : le grand hall, on navigue de salle en salle ---------- */
-function showHall(focus = progress.reached, { exitFrom = -1, finale = false, arrive = false } = {}) {
-  focus = Math.max(0, Math.min(4, focus));
+/* ---------- Étape : le grand hall, on va de porte en porte ---------- */
+function showHall({ at = null, yaw = 0, arrive = false, door = -1, finale = false } = {}) {
   scene.background = new THREE.Color(0x111111);
+  scene.environment = sky ? sky.environment : null;
   scene.fog = null;
   renderer.toneMappingExposure = HALL_EXPOSURE;
   scene.environmentIntensity = HALL_ENV;
-  bloom.strength = 0.05;
-  camera.fov = isMobile() ? 70 : 55; camera.updateProjectionMatrix();
+  setBloom(0.05);
+  globalHemi.intensity = 0.3;
   const group = new THREE.Group();
   const hall = createHall(chapters, ROMAN);
   group.add(hall.group);
+  const k = kiosk(); k.position.set(5.2, 0, 4.2); k.rotation.y = -2.2; group.add(k);
   group.updateMatrixWorld(true);
   applyLocks(hall);
   hall.setGuide(guideDoor());
-
-  let cur = arrive && guideDoor() >= 0 ? guideDoor() : focus, anim = null, exitRoom = null;
-  let introUntil = -1; // à l'arrivée : la caméra se tourne doucement vers la porte à ouvrir, puis on rend la main
-  const look = new THREE.Vector3(), lookTarget = new THREE.Vector3();
-  doorLook(hall.doors[cur], look);
-  if (arrive) look.copy(HALL_CAM).add(new THREE.Vector3(0, 0, -8));
-  camera.position.copy(HALL_CAM);
-  if (exitFrom >= 0) {
-    // on ressort de la salle : sa porte se referme derrière nous
-    const door = hall.doors[exitFrom];
-    const r = buildRoom(exitFrom); r.group.position.copy(ROOM_OFF); door.root.add(r.group);
-    door.setOpen(1); door.setTarget(0);
-    group.updateMatrixWorld(true);
-    exitRoom = { door, r };
-    camera.position.copy(door.root.localToWorld(new THREE.Vector3(0, 1.75, 1.6)));
-    doorLook(door, look);
-  }
-  camTarget.copy(camera.position);
-
-  const recap = finale ? `
-    <section class="hall-finale card">
-      <p class="kicker">Fin de la visite</p>
-      <h2>Le musée vous remercie</h2>
-      <p>Des premiers écrans tactiles jusqu'à 2046, vous avez ouvert toutes les salles. À vous de construire la suite.</p>
-      <ul class="recap">${chapters.map((c) => `<li><b>${c.year}</b><span>${c.event}</span></li>`).join('')}</ul>
-      <div class="hall-finale-actions"><button type="button" id="finale-close">Continuer la visite</button><button type="button" class="cta" id="restart">Recommencer le voyage</button></div>
-    </section>` : '';
-  scrollEl.innerHTML = `${recap}
-    <section class="hall-ui" aria-label="Grand hall du musée">
-      <p class="kicker" id="hall-kicker">Grand hall · choisissez une salle</p>
-      <div class="hall-row">
-        <button type="button" class="hall-nav" id="hall-prev" aria-label="Salle précédente">◀</button>
-        <div class="hall-info" aria-live="polite">
-          <p class="hall-room" id="hall-room"></p>
-          <h2 id="hall-name"></h2>
-          <p class="hall-status" id="hall-status"></p>
-        </div>
-        <button type="button" class="hall-nav" id="hall-next" aria-label="Salle suivante">▶</button>
-      </div>
-      <button type="button" class="cta" id="hall-act"></button>
-    </section>`;
-  const ui = scrollEl.querySelector('.hall-ui');
-  const $ = (id) => document.getElementById(id);
-  if (arrive) { ui.classList.add('leaving'); introUntil = 0; }
-  if (finale) {
-    ui.classList.add('leaving'); // le hall réapparaît quand on ferme le bilan
-    $('finale-close').onclick = () => { scrollEl.querySelector('.hall-finale').remove(); ui.classList.remove('leaving'); };
-    $('restart').onclick = () => {
-      progress = { reached: 0, finished: false, keys: 0 }; saveProgress(progress); renderKeys();
-      transition(showExterior);
-    };
-  }
-
-  function refresh() {
-    const c = chapters[cur];
-    const st = doorState(cur);
-    document.body.dataset.era = String(cur);
-    const gd = guideDoor();
-    $('hall-kicker').textContent = gd < 0 ? 'Grand hall · toutes les salles sont ouvertes'
-      : gd === cur ? 'Grand hall · la lumière vous guide' : `Grand hall · suivez le chemin lumineux vers la salle ${ROMAN[gd]}`;
-    $('hall-room').textContent = `Salle ${ROMAN[cur]} · ${c.year}`;
-    $('hall-name').textContent = c.event;
-    $('hall-status').textContent = st === 'open'
-      ? (progress.finished || cur < progress.reached ? 'Défi réussi ✓' : 'Salle ouverte')
-      : st === 'key' ? 'Verrouillée · vous avez la clé 🔑'
-      : cur === progress.reached + 1 ? `Verrouillée · réussissez le défi de la salle ${ROMAN[cur - 1]} pour gagner la clé`
-      : 'Verrouillée 🔒';
-    const act = $('hall-act');
-    act.textContent = st === 'open' ? 'Entrer dans la salle' : st === 'key' ? 'Utiliser la clé 🔑' : 'Porte verrouillée 🔒';
-    act.disabled = st === 'locked';
-    act.classList.toggle('key', st === 'key');
-    $('hall-prev').disabled = cur === 0;
-    $('hall-next').disabled = cur === chapters.length - 1;
-    doorLook(hall.doors[cur], lookTarget);
-    if (stage) { stage.index = cur; renderNav(); }
-  }
-  function select(d) {
-    if (anim || introUntil !== -1 || d < 0 || d >= chapters.length) return;
-    cur = d; refresh();
-  }
-  function enter(d) {
-    const door = hall.doors[d];
-    const r = buildRoom(d); r.group.position.copy(ROOM_OFF); door.root.add(r.group);
-    group.updateMatrixWorld(true);
-    door.setTarget(1);
-    const V = THREE.Vector3;
-    anim = {
-      d, r, t0: null,
-      A: camera.position.clone(), B: door.root.localToWorld(new V(0, 1.75, 1.8)),
-      C: door.root.localToWorld(ROOM_CAM.clone().add(ROOM_OFF)),
-      L0: look.clone(), Ld: doorLook(door, new V()),
-      L1: door.root.localToWorld(ROOM_LOOK.clone().add(ROOM_OFF)),
-    };
-    ui.classList.add('leaving');
-    scrollEl.querySelector('.hall-finale')?.remove();
-  }
-  function act() {
-    if (anim || busy || introUntil !== -1) return;
-    const st = doorState(cur);
-    if (st === 'key') {
-      // la clé ouvre la salle suivante
-      progress.reached = cur; progress.keys = 0; saveProgress(progress);
-      pushProgress({ ...progress, mode: 'hall', chapter: cur + 1 });
-      renderKeys(); hall.doors[cur].setLocked(false); hall.setGuide(-1); refresh();
-      setTimeout(() => stage?.hall === hall && enter(cur), 500);
-    } else if (st === 'open') enter(cur);
-  }
-  $('hall-prev').onclick = () => select(cur - 1);
-  $('hall-next').onclick = () => select(cur + 1);
-  $('hall-act').onclick = act;
-
-  const ray = new THREE.Raycaster();
-  const roots = hall.doors.map((d) => d.root);
+  document.body.dataset.era = String(Math.max(0, guideDoor()));
+  const look = new THREE.Vector3();
+  if (at) player.place(at.x, 0, at.z, yaw);
+  else if (door >= 0) {
+    const d = hall.doors[door]; const p = d.root.localToWorld(new THREE.Vector3(0, 0, 2.4));
+    player.place(p.x, 0, p.z, Math.atan2(p.x, p.z));
+    d.setOpen(1); d.setTarget(0);
+  } else player.place(0, 0, 7, 0);
+  if (arrive || door >= 0) { const gd = guideDoor(); if (gd >= 0) player.lookAtSmooth(doorLook(hall.doors[gd], look), arrive ? 1.4 : 2); }
+  const pil = [-70, -42, -14, 14, 42, 70, -100, 100, -135, 135].map((d) => THREE.MathUtils.degToRad(d)).map((a) => ({ x: Math.sin(a) * (HALL_R - 0.35), z: -Math.cos(a) * (HALL_R - 0.35), r: 0.4 }));
+  const world = {
+    colliders: [...pil, { x: 5.2, z: 4.2, r: 0.5 }, { minX: -6.6, maxX: -4.4, minZ: 3.2, maxZ: 4.4 }, { minX: 4.4, maxX: 6.6, minZ: 3.2, maxZ: 4.4 }],
+    constrain(p) { const d = Math.hypot(p.x, p.z); if (d > 8.3) { p.x *= 8.3 / d; p.z *= 8.3 / d; } },
+  };
+  const interact = hall.doors.map((d) => ({
+    pos: d.root.localToWorld(new THREE.Vector3(0, 0, 1.2)), r: 2.8,
+    locked: () => doorState(d.index) === 'locked',
+    label: () => {
+      const c = chapters[d.index], st = doorState(d.index);
+      if (st === 'open') return `Entrer · Salle ${ROMAN[d.index]} · ${c.year} · ${c.event}`;
+      if (st === 'key') return `Utiliser la clé 🔑 · Salle ${ROMAN[d.index]}`;
+      return d.index === progress.reached + 1 ? `🔒 Verrouillée : réussissez le défi de la salle ${ROMAN[d.index - 1]} pour gagner la clé` : `🔒 Salle ${ROMAN[d.index]} verrouillée`;
+    },
+    act: () => {
+      if (doorState(d.index) === 'key') {
+        progress.reached = d.index; progress.keys = 0; saveProgress(progress); renderKeys();
+        pushProgress({ ...progress, mode: 'hall', chapter: d.index + 1 });
+        d.setLocked(false); hall.setGuide(-1); renderNav();
+      }
+      d.setTarget(1);
+      busy = true; player.enabled = false;
+      setTimeout(() => { busy = false; transition(() => showWorld(d.index)); }, 900);
+    },
+  }));
+  interact.push({ pos: new THREE.Vector3(0, 0, 8.4), r: 2.2, label: () => 'Sortir du musée', act: () => transition(() => showExterior({ from: 'hall' })) });
+  interact.push({ pos: new THREE.Vector3(5.2, 0, 4.2), r: 2.2, label: () => 'Ouvrir la borne des défis', act: kioskPanel });
   swapStage({
-    mode: 'hall', index: cur, group, hall,
-    onKey(e) {
-      if (e.key === 'ArrowLeft') { select(cur - 1); e.preventDefault(); }
-      else if (e.key === 'ArrowRight') { select(cur + 1); e.preventDefault(); }
-      else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) { act(); e.preventDefault(); }
-    },
-    onClick(ndc) {
-      ray.setFromCamera(ndc, camera);
-      const hit = ray.intersectObjects(roots, true)[0];
-      if (!hit) return;
-      let o = hit.object; while (o && !roots.includes(o)) o = o.parent;
-      const d = roots.indexOf(o);
-      if (d < 0) return;
-      if (d === cur) act(); else select(d);
-    },
-    update(p, t) {
-      const dt = Math.min(0.1, t - (this.lastT ?? t)); this.lastT = t;
-      hall.doors.forEach((d) => d.update(dt));
-      hall.updateGuide(t);
-      if (introUntil === 0) introUntil = t + 3.2;
-      if (introUntil > 0 && t > introUntil) { introUntil = -1; ui.classList.remove('leaving'); $('hall-act').focus({ preventScroll: true }); }
-      if (exitRoom) {
-        exitRoom.r.obj.update(t);
-        if (exitRoom.door.open === 0) { exitRoom.door.root.remove(exitRoom.r.group); disposeTree(exitRoom.r.group); exitRoom = null; }
-      }
-      if (anim) {
-        anim.t0 ??= t;
-        const s = Math.min(1, (t - anim.t0) / 3.4);
-        const s1 = sstep(0, 0.38, s), s2 = sstep(0.38, 1, s);
-        if (s < 0.38) { camera.position.lerpVectors(anim.A, anim.B, s1); look.lerpVectors(anim.L0, anim.Ld, s1); }
-        else { camera.position.lerpVectors(anim.B, anim.C, s2); look.lerpVectors(anim.Ld, anim.L1, s2); }
-        camera.lookAt(look);
-        const inK = sstep(0.5, 0.75, s);
-        renderer.toneMappingExposure = THREE.MathUtils.lerp(HALL_EXPOSURE, ROOM_EXPOSURE(anim.d), inK);
-        scene.environmentIntensity = THREE.MathUtils.lerp(HALL_ENV, 0.15, inK);
-        bloom.strength = THREE.MathUtils.lerp(0.05, ROOM_BLOOM(anim.d), inK);
-        anim.r.obj.update(t);
-        if (s >= 1) { const d = anim.d; anim = null; showChapter(d); window.scrollTo(0, 0); }
-        return;
-      }
-      camTarget.set(HALL_CAM.x + mouse.x * 0.25, HALL_CAM.y + mouse.y * 0.12, HALL_CAM.z);
-      camera.position.lerp(camTarget, 1 - Math.exp(-dt * (exitRoom ? 2.5 : 4)));
-      // pendant l'arrivée, le regard pivote lentement (après une courte pause) vers la porte guidée
-      const turn = introUntil > 0 ? (t > introUntil - 2.6 ? 1.6 : 0) : 4;
-      look.lerp(lookTarget, 1 - Math.exp(-dt * turn));
-      camera.lookAt(look);
-    },
+    mode: 'hall', index: Math.max(0, guideDoor()), group, world, interact,
+    rebuild: () => showHall({}),
+    update(t, dt) { hall.doors.forEach((d) => d.update(dt)); hall.updateGuide(t); },
   });
-  refresh();
+  if (finale) finalePanel();
 }
 
-/* ---------- Salle de musée (partagée par le portail et le chapitre) ---------- */
-function buildRoom(i) {
+/* ---------- Étape : le monde derrière une porte ---------- */
+function showWorld(i) {
   const c = chapters[i];
-  const group = new THREE.Group();
-  const room = createMuseumRoom(i, c, ROMAN[i]);
-  group.add(room.group);
+  const S = Q.s;
+  document.body.dataset.era = String(i);
+  const w = createWorld(i, S);
+  scene.background = null;
+  scene.environment = sky ? sky.environment : null;
+  scene.environmentIntensity = w.env;
+  scene.fog = new THREE.Fog(...w.fog);
+  renderer.toneMappingExposure = w.exposure;
+  setBloom(i >= 2 ? 0.35 : 0.08);
+  globalHemi.intensity = 0;
+  const group = w.group;
+  // piédestal et invention, au centre de l'esplanade
+  const holder = new THREE.Group(); holder.position.y = 1.95; group.add(holder);
+  const TOP = -0.55;
+  holder.add(createPedestal(c, ROMAN[i], TOP));
   const obj = createObject(c.object);
-  const holder = new THREE.Group();
-  const spin = new THREE.Group();
-  spin.add(obj.group);
+  const spin = new THREE.Group(); spin.add(obj.group);
   const box = new THREE.Box3().setFromObject(obj.group);
-  const PEDESTAL_TOP = -0.55;
-  spin.position.y = PEDESTAL_TOP - box.min.y + 0.05;
-  holder.add(spin);
-  holder.add(createPedestal(c, ROMAN[i], PEDESTAL_TOP));
-  group.add(holder);
-  const spot = new THREE.SpotLight(0xfff4e0, 40, 12, 0.38, 0.6, 1.2);
-  spot.position.set(0, 4.1, 1.2); holder.add(spot); spot.target = spin;
-  // ombres douces de l'objet sur le piédestal et le sol
-  spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0004; spot.shadow.radius = 4;
-  holder.traverse((o) => { if (o.isMesh) { o.castShadow = !o.material.transparent; o.receiveShadow = true; } });
-  room.group.traverse((o) => { if (o.isMesh && !o.material.transparent) o.receiveShadow = true; });
-  const rim = new THREE.PointLight(c.color, 10, 6); rim.position.set(-1.5, 1.5, -1.5); group.add(rim);
-  return { group, spin, obj };
-}
-// Caméra dans la salle (coordonnées locales de la salle)
-const ROOM_CAM = new THREE.Vector3(0, 0.4, 6.4);
-const ROOM_LOOK = new THREE.Vector3(0, -0.55, 0);
-const ROOM_EXPOSURE = (i) => [0.85, 0.9, 0.85, 0.9, 1.0][i] ?? 0.9;
-const ROOM_BLOOM = (i) => [0.05, 0.2, 0.1, 0.12, 0.35][i] ?? 0.1;
-
-/* ---------- Étape : chapitre ---------- */
-function showChapter(i) {
-  const c = chapters[i];
-  setEra(i);
-  const group = new THREE.Group();
-  // salle de musée
-  scene.background = new THREE.Color(0x111111);
-  scene.fog = null;
-  renderer.toneMappingExposure = ROOM_EXPOSURE(i);
-  scene.environmentIntensity = 0.15;
-  bloom.strength = ROOM_BLOOM(i);
-  const { group: roomGroup, spin, obj } = buildRoom(i);
-  group.add(roomGroup);
-
-  scrollEl.innerHTML = `
-    <button type="button" class="back-hall" id="back-hall">← Retour au grand hall</button>
-    <button type="button" class="play-now" id="play-now">🎮 Relever le défi</button>
-    <section class="screen top">
-      <p class="kicker">Salle ${ROMAN[i]} · ${c.year}</p>
-      <h2>${c.event}</h2>
-      <p class="hint">Faites défiler pour découvrir l'histoire ↓</p>
-    </section>
-    ${c.steps.map((s) => `
-      <section class="step"><article class="card">
-        <p class="year">${s.year}</p><h3>${s.title}</h3><p>${s.text}</p>
-      </article></section>`).join('')}
-    <section class="end"><article class="card">
-      <p class="year">Défi ${ROMAN[i]} · ${c.challenge}</p>
-      <h3>${i === 4 ? 'Le dernier défi' : `La salle ${ROMAN[i + 1]} est verrouillée`}</h3>
-      <p>${i === 4 ? 'Réussissez ce dernier défi pour clore le voyage.' : `Réussissez le mini-jeu pour gagner la clé de la salle ${ROMAN[i + 1]}.`}</p>
-      <button type="button" class="cta" id="play">Relever le défi</button>
-    </article></section>`;
-  document.getElementById('play').addEventListener('click', () => openGame(i));
-  document.getElementById('play-now').addEventListener('click', () => openGame(i));
-  document.getElementById('back-hall').addEventListener('click', () => transition(() => showHall(i, { exitFrom: i })));
-  const cards = [...scrollEl.querySelectorAll('.card')];
-  camera.position.copy(ROOM_CAM);
-  camTarget.copy(ROOM_CAM);
+  spin.position.y = TOP - box.min.y + 0.05; holder.add(spin);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 0.12, 48), new THREE.MeshStandardMaterial({ color: 0xe8e2d6, roughness: 0.5 }));
+  disc.position.y = 0.06; disc.receiveShadow = true; group.add(disc);
+  const halo = new THREE.Mesh(new THREE.RingGeometry(2.62, 2.85, 64), new THREE.MeshBasicMaterial({ color: c.color, transparent: true, opacity: 0.8 }));
+  halo.rotation.x = -Math.PI / 2; halo.position.y = 0.125; group.add(halo);
+  const glow = new THREE.PointLight(c.color, 6, 7); glow.position.set(0, 3.2, 1.2); group.add(glow);
+  holder.traverse((o) => { if (o.isMesh) { o.castShadow = S.shadows && !o.material.transparent; o.receiveShadow = true; } });
+  // porte du retour au musée, derrière le visiteur
+  const back = createDoorFrame(c.portal); back.position.set(0, 0, 14); back.rotation.y = Math.PI; group.add(back);
+  w.colliders.push({ minX: -2.1, maxX: -1.2, minZ: 13.5, maxZ: 14.5 }, { minX: 1.2, maxX: 2.1, minZ: 13.5, maxZ: 14.5 }, { x: 0, z: 0, r: 1.1 });
+  player.place(0, 0, 9.5, 0);
+  const skyMesh = group.children.find((o) => o.material?.isShaderMaterial);
   swapStage({
-    mode: 'chapter', index: i, group,
-    update(p, t) {
-      const m = isMobile();
-      // objet centré ; la caméra recule un peu sur téléphone pour tout cadrer
-      camera.fov = m ? 70 : 55; camera.updateProjectionMatrix();
-      spin.rotation.y += ((-0.5 + p * Math.PI * 2.2) - spin.rotation.y) * 0.1;
-      obj.update(t);
-      camTarget.set(mouse.x * 0.3, 0.4 + mouse.y * 0.12, 6.4 - Math.min(1, p * 1.5) * 0.6);
-      camera.position.lerp(camTarget, 0.05);
-      camera.lookAt(0, -0.55, 0);
-      const vh = window.innerHeight;
-      for (const card of cards) {
-        const r = card.getBoundingClientRect();
-        const d = Math.abs(r.top + r.height / 2 - vh * 0.78) / (vh * 0.6);
-        const o = Math.max(0, Math.min(1, 1.4 - d * 1.4));
-        card.style.opacity = o.toFixed(3);
-        card.style.transform = `translateY(${(1 - o) * 24}px)`;
-      }
+    mode: 'world', index: i, group, world: w, rebuild: () => showWorld(i),
+    interact: [
+      { pos: new THREE.Vector3(0, 0, 0), r: 3.6, label: () => `Découvrir « ${c.event} » et relever le défi`, act: () => storyPanel(i) },
+      { pos: new THREE.Vector3(0, 0, 14), r: 2.6, label: () => 'Retour au grand hall', act: () => transition(() => showHall({ door: i })) },
+    ],
+    update(t, dt) {
+      spin.rotation.y += dt * 0.5; obj.update(t);
+      halo.material.opacity = 0.5 + Math.sin(t * 2.5) * 0.3;
+      w.up.forEach((f) => f(t, dt));
+      w.sun?.follow?.(player.pos);
+      skyMesh?.position.copy(camera.position);
     },
   });
+  showToast(`${w.title} · Salle ${ROMAN[i]} : approchez-vous du piédestal`);
+}
+
+/* ---------- Aide et messages ---------- */
+function showToast(text) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
+  ui.append(t); setTimeout(() => t.remove(), 4200);
+}
+function showHelp() {
+  openPanel(`
+    <p class="kicker">Nuit de l'Info 2026 · Retour de 2046</p>
+    <h2>Le Musée des réussites</h2>
+    <p class="muted">Projeté vingt ans dans le futur, vous en avez rapporté les plus belles inventions de l'Humanité. Entrez dans le musée : chaque porte du grand hall mène à une autre époque. Seule la première est ouverte ; réussissez le défi de chaque monde pour gagner la clé de la suivante.</p>
+    <ul class="controls">
+      <li><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> ou flèches : se déplacer (<kbd>Maj</kbd> pour courir)</li>
+      <li>Souris : regarder (cliquez dans la scène pour la capturer, <kbd>Échap</kbd> pour la libérer)</li>
+      <li><kbd>E</kbd> ou clic : interagir (portes, piédestaux, borne des défis)</li>
+      <li>Sur écran tactile : glissez à gauche pour marcher, à droite pour regarder</li>
+    </ul>
+    <div class="panel-actions"><button type="button" class="cta" data-go>Entrer</button></div>`,
+  (p) => { p.querySelector('[data-go]').onclick = () => { closePanel(true); if (!matchMedia('(pointer: coarse)').matches) canvas.requestPointerLock?.()?.catch?.(() => {}); }; });
 }
 
 /* ---------- Mini-jeux ---------- */
@@ -528,6 +485,7 @@ async function openGame(i) {
   winEl.hidden = true;
   gameRoot.innerHTML = '';
   gameEl.hidden = false;
+  player.enabled = false;
   document.body.classList.add('locked');
   let won = false;
   const onSuccess = () => {
@@ -553,7 +511,7 @@ function closeGame(silent) {
   gameRoot.innerHTML = '';
   gameEl.hidden = true;
   document.body.classList.remove('locked');
-  if (!silent) renderNav();
+  if (!silent) { renderNav(); player.enabled = true; }
 }
 
 function winGame(i) {
@@ -573,40 +531,36 @@ function winGame(i) {
     : `Retournez dans le grand hall et utilisez-la sur la porte de la salle ${ROMAN[i + 1]}.`;
   const next = document.getElementById('win-next');
   next.textContent = last ? 'Voir la fin du voyage' : 'Retour au grand hall';
-  next.onclick = () => transition(() => showHall(last ? i : i + 1, { exitFrom: i, finale: last }));
+  next.onclick = () => transition(() => showHall({ door: i, finale: last }));
   winEl.hidden = false;
   next.focus();
 }
 
 document.getElementById('game-close').addEventListener('click', () => closeGame(false));
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !gameEl.hidden && winEl.hidden) closeGame(false);
-  else if (gameEl.hidden && !busy) stage?.onKey?.(e);
-});
-// clic sur une porte du hall
-window.addEventListener('click', (e) => {
-  if (!gameEl.hidden || busy || !stage?.onClick) return;
-  if (e.target.closest('button, a, .card, .hall-ui, #hud')) return;
-  stage.onClick(new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1));
-});
-document.getElementById('brand').addEventListener('click', () => transition(showExterior));
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !gameEl.hidden && winEl.hidden) closeGame(false); });
+document.getElementById('brand').addEventListener('click', () => transition(() => showExterior({ from: 'start' })));
 
 /* ---------- Boucle ---------- */
-window.addEventListener('pointermove', (e) => {
-  mouse.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
-});
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth, window.innerHeight);
+  composer?.setSize(window.innerWidth, window.innerHeight);
 });
 
 const clock = new THREE.Clock();
+let time = 0;
 renderer.setAnimationLoop(() => {
-  const t = clock.getElapsedTime();
-  if (stage && gameEl.hidden) stage.update(scrollProgress(), t);
-  if (gameEl.hidden) composer.render();
+  const dt = Math.min(0.1, clock.getDelta()); time += dt;
+  if (!gameEl.hidden) return;
+  if (stage) {
+    player.update(dt, stage.world || {});
+    stage.update(time, dt);
+    updatePrompt();
+  }
+  Q.tick(dt);
+  if (Q.s.bloom && composer) { bloom.strength = bloomStrength; composer.render(); }
+  else renderer.render(scene, camera);
 });
 
 /* ---------- Démarrage ---------- */
@@ -614,10 +568,12 @@ renderer.setAnimationLoop(() => {
 startBridge({
   goto(n) {
     const i = n - 1;
-    if (i >= 0 && i < chapters.length && (i <= progress.reached || progress.finished)) transition(() => showChapter(i));
+    if (i >= 0 && i < chapters.length && (i <= progress.reached || progress.finished)) transition(() => showWorld(i));
   },
   getProgress: () => progress,
 });
 
 renderKeys();
 showExterior();
+// accès direct pour les tests : ?monde=3
+{ const m = Number(new URLSearchParams(location.search).get('monde')); if (m >= 1 && m <= 5) { closePanel(true); showWorld(m - 1); } }

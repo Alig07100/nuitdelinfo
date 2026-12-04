@@ -16,10 +16,13 @@
     <header id="hud">
       <button id="brand" type="button" title="Revenir devant le musée">Musée des réussites</button>
       <span id="keys" class="keys" role="status" hidden></span>
+      <button type="button" id="quality" class="quality"></button>
       <nav id="progress" aria-label="Salles du musée"></nav>
     </header>
 
     <main id="scroll"></main>
+    <div id="crosshair" aria-hidden="true"></div>
+    <button type="button" id="prompt" hidden></button>
 
     <div id="flash" aria-hidden="true"></div>
 
@@ -31,7 +34,7 @@
         </div>
         <div class="game-actions">
           <button type="button" id="game-skip" class="skip">Passer le mini-jeu (temporaire)</button>
-          <button type="button" id="game-close">Revenir à la salle</button>
+          <button type="button" id="game-close">Fermer le jeu</button>
         </div>
       </div>
       <div id="game-root"></div>
