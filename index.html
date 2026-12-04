@@ -7,10 +7,80 @@
     <meta name="description" content="Un musée immersif des réussites de l'Humanité, de 2006 à 2046." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Inter:wght@300;400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+    <!-- polices chargées sans bloquer l'affichage -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Inter:wght@300;400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <style>
+      /* Écran de chargement : en ligne pour s'afficher avant tout le reste */
+      #loader { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #1b1a22 0%, #0b0d12 70%); color: #ece6d8; font-family: Inter, system-ui, sans-serif; transition: opacity .7s ease, visibility .7s; }
+      #loader.done { opacity: 0; visibility: hidden; }
+      #loader .ld-box { width: min(440px, calc(100vw - 32px)); text-align: center; }
+      #loader svg { width: 132px; height: 132px; display: block; margin: 0 auto 18px; overflow: visible; }
+      #loader .ld-ring { transform-origin: 60px 60px; animation: ldSpin 9s linear infinite; }
+      #loader .ld-ring2 { transform-origin: 60px 60px; animation: ldSpin 14s linear infinite reverse; }
+      #loader .ld-door { animation: ldGlow 2.4s ease-in-out infinite; }
+      @keyframes ldSpin { to { transform: rotate(360deg); } }
+      @keyframes ldGlow { 50% { opacity: .45; } }
+      #loader h1 { font: 600 clamp(1.35rem, 5vw, 1.9rem)/1.2 Cinzel, Georgia, serif; letter-spacing: .08em; margin: 0 0 4px; }
+      #loader .ld-sub { font-size: .85rem; letter-spacing: .18em; text-transform: uppercase; color: #ffc46b; margin: 0 0 26px; }
+      #loader .ld-bar { height: 4px; border-radius: 2px; background: rgba(236,230,216,.12); overflow: hidden; }
+      #loader .ld-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffc46b, #ffe2a8); border-radius: 2px; transition: width .35s ease; }
+      #loader .ld-step { display: flex; justify-content: space-between; font-size: .8rem; color: rgba(236,230,216,.6); margin: 8px 0 26px; font-variant-numeric: tabular-nums; }
+      #loader .ld-fact { min-height: 4.6em; font-size: .95rem; line-height: 1.55; color: rgba(236,230,216,.88); transition: opacity .5s ease; }
+      #loader .ld-fact b { display: block; font: 600 .78rem/1.4 Inter, system-ui, sans-serif; letter-spacing: .14em; color: #ffc46b; margin-bottom: 4px; }
+      @media (prefers-reduced-motion: reduce) { #loader .ld-ring, #loader .ld-ring2, #loader .ld-door { animation: none; } }
+    </style>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body data-era="0">
+    <div id="loader" role="status" aria-live="polite">
+      <div class="ld-box">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="ld-ring" cx="60" cy="60" r="56" fill="none" stroke="#ffc46b" stroke-width="1.5" stroke-dasharray="6 10" opacity=".7" />
+          <circle class="ld-ring2" cx="60" cy="60" r="48" fill="none" stroke="#ece6d8" stroke-width="1" stroke-dasharray="40 14" opacity=".35" />
+          <path d="M28 84 V58 a32 32 0 0 1 64 0 V84" fill="none" stroke="#ece6d8" stroke-width="2.5" />
+          <path d="M24 86 H96 M30 92 H90" stroke="#ece6d8" stroke-width="2.5" stroke-linecap="round" />
+          <path d="M38 84 V62 M50 84 V62 M70 84 V62 M82 84 V62" stroke="#ece6d8" stroke-width="2" opacity=".7" />
+          <path class="ld-door" d="M54 84 V70 a6 6 0 0 1 12 0 V84 Z" fill="#ffc46b" />
+          <circle cx="60" cy="38" r="3" fill="#ffc46b" />
+        </svg>
+        <h1>Musée des réussites</h1>
+        <p class="ld-sub">Retour de 2046</p>
+        <div class="ld-bar"><i></i></div>
+        <div class="ld-step"><span class="ld-label">Ouverture des portes…</span><span class="ld-pct">0 %</span></div>
+        <p class="ld-fact"></p>
+      </div>
+    </div>
+    <script>
+      // Progression : estimée pendant le téléchargement du code, puis réelle (textures, ciel, scène)
+      (function () {
+        var el = document.getElementById('loader'), bar = el.querySelector('.ld-bar i'), pct = el.querySelector('.ld-pct'), label = el.querySelector('.ld-label'), fact = el.querySelector('.ld-fact');
+        var facts = [
+          ['2007', 'Le premier smartphone tactile tenait dans la poche : un iPod, un téléphone et Internet réunis.'],
+          ['2008', 'Les magasins d’applications ont permis à n’importe qui de publier un programme pour des millions de personnes.'],
+          ['2012', 'Une IA apprend à reconnaître des chats sur des photos, sans qu’on lui explique ce qu’est un chat.'],
+          ['2020', 'Un vaccin à ARN messager est conçu en quelques jours, puis testé et produit en moins d’un an.'],
+          ['2022', 'Un million de personnes essaient une IA conversationnelle en cinq jours.'],
+          ['Le saviez-vous ?', 'Un mot de passe de 12 caractères variés résiste des siècles à une attaque, un de 6 caractères quelques secondes.'],
+          ['Astuce', 'Dans le musée, avancez avec Z Q S D et appuyez sur E pour parler aux visiteurs.'],
+          ['2046', 'Une salle du musée est restée fermée longtemps. On raconte qu’un compte à rebours y tourne encore…'],
+        ];
+        var shown = 0, target = 0, real = false, k = Math.floor(Math.random() * facts.length);
+        function showFact() { fact.style.opacity = 0; setTimeout(function () { var f = facts[k++ % facts.length]; fact.innerHTML = '<b>' + f[0] + '</b>' + f[1]; fact.style.opacity = 1; }, 300); }
+        showFact(); var factTimer = setInterval(showFact, 4200);
+        function draw() { bar.style.width = shown + '%'; pct.textContent = Math.round(shown) + ' %'; }
+        var t0 = Date.now(), creep = setInterval(function () {
+          if (!real) target = Math.max(target, 30 * (1 - Math.exp(-(Date.now() - t0) / 2500)));
+          shown += (target - shown) * 0.25; draw();
+        }, 100);
+        window.__loader = {
+          set: function (p, text) { real = true; target = Math.max(target, Math.min(100, p)); if (text) label.textContent = text; },
+          done: function () {
+            target = 100; shown = 100; draw(); label.textContent = 'Bienvenue !';
+            setTimeout(function () { el.classList.add('done'); clearInterval(creep); clearInterval(factTimer); setTimeout(function () { el.remove(); }, 800); }, 250);
+          },
+        };
+      })();
+    </script>
     <canvas id="scene" aria-hidden="true"></canvas>
 
     <header id="hud">

@@ -1,4 +1,4 @@
-// Qualité graphique : détectée automatiquement, réglable par le visiteur, et abaissée
+// Qualité graphique : basse au départ, réglable par le visiteur (choix mémorisé), et abaissée
 // d'elle-même si les images par seconde chutent (PC peu puissants, cartes intégrées).
 const KEY = 'portails-qualite';
 export const TIERS = {
@@ -12,16 +12,9 @@ function detect(renderer) {
   const url = new URLSearchParams(location.search).get('q');
   if (url && TIERS[url]) return url;
   try { const saved = localStorage.getItem(KEY); if (saved && TIERS[saved]) return saved; } catch { /* ignore */ }
-  let gpu = '';
-  try {
-    const gl = renderer.getContext();
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
-  } catch { /* ignore */ }
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  if (/swiftshader|llvmpipe|software|mali-4|adreno \(tm\) [34]/i.test(gpu) || (navigator.hardwareConcurrency || 4) <= 2) return 'basse';
-  if (mobile || /intel|uhd|iris|hd graphics|mali|adreno|powervr|apple gpu/i.test(gpu) || (navigator.hardwareConcurrency || 4) <= 4) return 'moyenne';
-  return 'haute';
+  void renderer;
+  // on démarre toujours en qualité basse (chargement rapide) ; le visiteur peut monter avec le bouton
+  return 'basse';
 }
 
 export function createQuality(renderer, onChange) {

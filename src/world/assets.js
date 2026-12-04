@@ -21,9 +21,10 @@ export function texture(file, { repeat = [1, 1], srgb = true } = {}) {
 }
 
 let hdrPromise = null;
-export function loadSky(renderer) {
+// ciel réduit (512 px, 4 fois plus léger) sauf en qualité haute
+export function loadSky(renderer, full = false) {
   if (!hdrPromise) {
-    hdrPromise = new HDRLoader().loadAsync(assetUrl('spruit_sunrise_1k.hdr')).then((hdr) => {
+    hdrPromise = new HDRLoader().loadAsync(assetUrl(full ? 'spruit_sunrise_1k.hdr' : 'spruit_sunrise_512.hdr')).then((hdr) => {
       hdr.mapping = THREE.EquirectangularReflectionMapping;
       const pmrem = new THREE.PMREMGenerator(renderer);
       const env = pmrem.fromEquirectangular(hdr).texture;

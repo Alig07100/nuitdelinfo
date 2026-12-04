@@ -78,16 +78,29 @@ const ProgressSchema = z.object({
   cyberg: z.boolean().optional(),
 }).strip();
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg' };
-async function serveStatic(pathname, res) {
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.md': 'text/markdown; charset=utf-8', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg' };
+async function serveStatic(pathname, req, res) {
   let rel;
   try { rel = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, ''); } catch { return false; }
   let file = resolve(join(DIST, rel || 'index.html'));
   if (file !== DIST && !file.startsWith(DIST + sep)) return false; // pas de sortie du dossier dist
   try { if ((await stat(file)).isDirectory()) file = join(file, 'index.html'); } catch { return false; }
+  const headers = {
+    'Content-Type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream',
+    'X-Content-Type-Options': 'nosniff',
+    // fichiers de Vite avec empreinte (nom-AbC123.js) : en cache pour un an ; le reste : revalidé
+    'Cache-Control': /[\/\\]assets[\/\\].+-[A-Za-z0-9_-]{8}\.(js|css)$/.test(file) ? 'public, max-age=31536000, immutable' : /\.(webp|hdr|png|jpg|woff2)$/.test(file) ? 'public, max-age=604800' : 'no-cache',
+    Vary: 'Accept-Encoding',
+  };
+  // version précompressée (npm run build) si le navigateur l'accepte
+  const accept = String(req.headers['accept-encoding'] || '');
+  for (const [enc, ext] of [['br', '.br'], ['gzip', '.gz']]) {
+    if (!accept.includes(enc)) continue;
+    try { const data = await readFile(file + ext); res.writeHead(200, { ...headers, 'Content-Encoding': enc }); res.end(data); return true; } catch { /* pas de version compressée */ }
+  }
   try {
     const data = await readFile(file);
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
+    res.writeHead(200, headers);
     res.end(data); return true;
   } catch { return false; }
 }
@@ -136,7 +149,7 @@ const httpServer = http.createServer(async (req, res) => {
     if (url.pathname === '/api/state' && req.method === 'GET') {
       return send(res, 200, { cyberg: state.progress.cyberg, progress: state.progress, npcAi: npc.enabled });
     }
-    if (req.method === 'GET' && await serveStatic(url.pathname, res)) return;
+    if (req.method === 'GET' && await serveStatic(url.pathname, req, res)) return;
     if (url.pathname === '/' && req.method === 'GET') return send(res, 200, { name: 'musee-des-reussites', mcp: '/mcp', transport: 'streamable-http' });
     send(res, 404, { error: 'not_found' });
   } catch (err) {

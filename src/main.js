@@ -17,9 +17,20 @@ import { loadProgress, saveProgress } from './progress.js';
 import { startBridge, pushProgress, API } from './bridge.js';
 import { createQuality } from './quality.js';
 import { createPlayer } from './player.js';
-import { detonate } from './effects/detonation.js';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+
+/* ---------- Écran de chargement (index.html) : progression réelle des textures et du ciel ---------- */
+const loaderUi = window.__loader;
+loaderUi?.set(35, 'Construction du musée…');
+performance.mark('musee:code');
+let assetsBusy = false;
+THREE.DefaultLoadingManager.onStart = () => { assetsBusy = true; };
+THREE.DefaultLoadingManager.onLoad = () => { assetsBusy = false; };
+THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => {
+  assetsBusy = loaded < total;
+  loaderUi?.set(35 + 50 * (loaded / Math.max(1, total)), /\.hdr$/.test(url) ? 'Lever du soleil sur le musée…' : 'Pose des sols et des pelouses…');
+};
 
 // Piédestal de musée avec son cartel (plaque descriptive)
 function createPedestal(c, roman, top) {
@@ -106,7 +117,7 @@ function disposeTree(obj) {
 }
 
 let sky = null;
-loadSky(renderer).then((s) => { sky = s; if (s && stage?.mode === 'exterior') { scene.environment = s.environment; scene.background = s.background; scene.backgroundIntensity = 0.9; } });
+loadSky(renderer, Q.name === 'haute').then((s) => { sky = s; if (s && stage?.mode === 'exterior') { scene.environment = s.environment; scene.background = s.background; scene.backgroundIntensity = 0.9; } });
 
 function renderNav() {
   progressNav.innerHTML = '';
@@ -321,7 +332,8 @@ function addCrowd(group, world, interact, defs, opts) {
   }
   return crowd;
 }
-const extraVisitors = (base) => Math.round(base * (Q.name === 'basse' ? 0.4 : Q.name === 'moyenne' ? 0.7 : 1));
+// figurants sans dialogue : peu nombreux en qualité basse pour aller vite
+const extraVisitors = (base) => Math.round(base * (Q.name === 'basse' ? 0.2 : Q.name === 'moyenne' ? 0.6 : 1));
 
 function kioskPanel() {
   openPanel(`
@@ -699,7 +711,7 @@ let exploded = false;
 function explode() {
   if (exploded) return; exploded = true;
   document.exitPointerLock?.();
-  detonate({
+  import('./effects/detonation.js').then(({ detonate }) => detonate({
     snapshot: () => {
       try {
         renderer.render(scene, camera);
@@ -720,7 +732,7 @@ function explode() {
       saveProgress(progress);
       pushProgress({ reached: 0, finished: false, keys: 0, cyberg: false, mode: 'exterior', room: -1 }).finally(() => location.replace(location.pathname));
     },
-  });
+  }));
 }
 
 function winGame(i) {
@@ -784,5 +796,17 @@ startBridge({
 
 renderKeys();
 showExterior();
+// on retire l'écran de chargement quand les textures et le ciel sont là et les shaders compilés
+(async () => {
+  performance.mark('musee:scene');
+  const t0 = performance.now();
+  await new Promise((r) => setTimeout(r, 50));
+  while (assetsBusy && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 100));
+  performance.mark('musee:ressources');
+  loaderUi?.set(90, 'Allumage des lumières…');
+  try { await Promise.race([renderer.compileAsync(scene, camera), new Promise((r) => setTimeout(r, 4000))]); } catch { /* ignore */ }
+  performance.mark('musee:shaders');
+  requestAnimationFrame(() => requestAnimationFrame(() => { performance.mark('musee:pret'); loaderUi?.done(); }));
+})();
 // accès direct pour les tests : ?monde=3
 { const m = Number(new URLSearchParams(location.search).get('monde')); if (m >= 1 && m <= 5) { closePanel(true); showWorld(m - 1); } }

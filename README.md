@@ -63,7 +63,15 @@ On marche depuis le parvis jusqu'au grand hall. Chaque porte ouvre un monde de s
 
 ### Qualité graphique
 
-Le site détecte la carte graphique et choisit une qualité (`Basse`, `Moyenne`, `Haute`). Si les images par seconde descendent sous 30, la résolution puis la qualité baissent toutes seules. Le bouton « Qualité » en haut permet de forcer un niveau, et `?q=basse` dans l'adresse aussi. Un seul monde est chargé à la fois et les décors sont instanciés, pour tenir sur un PC modeste. `?monde=3` ouvre directement un monde (pour tester).
+Le site démarre toujours en qualité `Basse` pour se charger vite ; le bouton « Qualité » en haut passe à `Moyenne` ou `Haute` (choix mémorisé). Si les images par seconde descendent sous 30, la résolution puis la qualité baissent toutes seules. `?q=haute` dans l'adresse force un niveau. Un seul monde est chargé à la fois et les décors sont instanciés, pour tenir sur un PC modeste. `?monde=3` ouvre directement un monde (pour tester).
+
+Chargement rapide :
+- un écran de chargement (logo, vraie progression, anecdotes) s'affiche avant même le code, puis disparaît quand les textures, le ciel et les shaders sont prêts ;
+- textures en WebP réduites, ciel HDR de 512 px (le ciel 1k et les arbres détaillés ne sont chargés qu'en qualité Haute), peu de figurants en Basse ;
+- mini-jeux, terminal MCP et explosion de la salle V chargés seulement quand on les ouvre ;
+- `npm run build` crée des versions Brotli et Gzip des fichiers, que le serveur envoie automatiquement, avec un cache long pour les fichiers à empreinte.
+
+Mesure (cache vide, réseau 4G simulé à 20 Mbit/s, qualité Basse) : 3,44 Mo téléchargés avant, 0,80 Mo après.
 
 ## Parcours
 

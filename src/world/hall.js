@@ -158,7 +158,7 @@ export function createHall(chapters, roman, { entranceOpen = false } = {}) {
   const g = new THREE.Group();
   // sol en marbre et rosace centrale
   const floor = new THREE.Mesh(new THREE.CircleGeometry(HALL_R + 0.5, 96), new THREE.MeshStandardMaterial({
-    map: texture('FloorsCheckerboard_S_Diffuse.jpg', { repeat: [9, 9] }), normalMap: texture('FloorsCheckerboard_S_Normal.jpg', { repeat: [9, 9], srgb: false }), roughness: 0.15, color: 0xf2ece0,
+    map: texture('FloorsCheckerboard_S_Diffuse.webp', { repeat: [9, 9] }), normalMap: texture('FloorsCheckerboard_S_Normal.webp', { repeat: [9, 9], srgb: false }), roughness: 0.15, color: 0xf2ece0,
   }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; floor.receiveShadow = true; g.add(floor);
   const rosette = new THREE.Mesh(new THREE.CircleGeometry(3.4, 64), new THREE.MeshStandardMaterial({

@@ -121,7 +121,7 @@ export function createEnvironment(i, { floor = true, grassCount = 30000, realTre
 
   if (floor) {
     if (e.sky && e.kind !== 'prairie') group.add(skyDome(e.sky[0], e.sky[1]));
-    const groundMat = e.kind === 'prairie' ? new THREE.MeshStandardMaterial({ map: texture('grass.jpg', { repeat: [28, 28] }), color: 0x9aa878, roughness: 1 })
+    const groundMat = e.kind === 'prairie' ? new THREE.MeshStandardMaterial({ map: texture('grass.webp', { repeat: [28, 28] }), color: 0x9aa878, roughness: 1 })
       : e.kind === 'place' ? new THREE.MeshStandardMaterial({ color: e.ground, roughness: 0.7, map: tileTexture() })
       : new THREE.MeshStandardMaterial({ color: e.ground, roughness: e.kind === 'tech' ? 0.2 : 0.55, metalness: e.kind === 'tech' ? 0.1 : 0.4 });
     if (groundMat.map && e.kind !== 'prairie') { groundMat.map.wrapS = groundMat.map.wrapT = THREE.RepeatWrapping; groundMat.map.repeat.set(40, 40); }

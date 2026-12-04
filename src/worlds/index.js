@@ -20,7 +20,7 @@ function nature(Q) {
   g.add(skyDome({ top: 0x3f7fc8, horizon: 0xcfe3ef, bottom: 0x7a9a6a, sun: [-0.5, 0.55, -0.6] }));
   const sun = sunLight(0xfff0d6, 2.2, [-0.5, 0.75, -0.45], Q); g.add(sun, sun.target);
   g.add(new THREE.HemisphereLight(0xcfe6ff, 0x4a5a2a, 0.9));
-  g.add(ground(260, new THREE.MeshStandardMaterial({ map: texture('grass.jpg', { repeat: [70, 70] }), color: 0x9fb07a, roughness: 1 })));
+  g.add(ground(260, new THREE.MeshStandardMaterial({ map: texture('grass.webp', { repeat: [70, 70] }), color: 0x9fb07a, roughness: 1 })));
   // allée et esplanade
   const sand = new THREE.MeshStandardMaterial({ color: 0xcdbb98, roughness: 0.95 });
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(6.5, 48), sand); plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.012; plaza.receiveShadow = true; g.add(plaza);
@@ -208,7 +208,7 @@ function volante(Q) {
   g.add(skyDome({ top: 0x3aa6e0, horizon: 0xe6f6ff, bottom: 0xa9c9b8, sun: [-0.3, 0.6, -0.7] }));
   const sun = sunLight(0xfff6e6, 2.3, [-0.35, 0.8, -0.5], Q); g.add(sun, sun.target);
   g.add(new THREE.HemisphereLight(0xe6f6ff, 0x5f7a5a, 1.0));
-  g.add(ground(500, new THREE.MeshStandardMaterial({ map: texture('grass.jpg', { repeat: [90, 90] }), color: 0x8fbf7a, roughness: 1 })));
+  g.add(ground(500, new THREE.MeshStandardMaterial({ map: texture('grass.webp', { repeat: [90, 90] }), color: 0x8fbf7a, roughness: 1 })));
   const walk = new THREE.Mesh(new THREE.RingGeometry(5, 8, 48), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 })); walk.rotation.x = -Math.PI / 2; walk.position.y = 0.02; walk.receiveShadow = true; g.add(walk);
   const canal = new THREE.Mesh(new THREE.PlaneGeometry(10, 500), new THREE.MeshStandardMaterial({ color: 0x3d8fb0, roughness: 0.05, metalness: 0.7 })); canal.rotation.x = -Math.PI / 2; canal.position.set(-30, 0.03, 0); g.add(canal);
   colliders.push({ minX: -35, maxX: -25, minZ: -250, maxZ: 250 });

@@ -87,8 +87,8 @@ export function createMuseumRoom(index, chapter, roman) {
   }, [6, 6]);
   // sols réalistes : parquet ancien pour les premières salles, dallage poli ensuite
   const floorMat = index < 2 || index === 3
-    ? new THREE.MeshStandardMaterial({ map: texture('hardwood2_diffuse.jpg', { repeat: [4, 4] }), roughnessMap: texture('hardwood2_roughness.jpg', { repeat: [4, 4], srgb: false }), bumpMap: texture('hardwood2_bump.jpg', { repeat: [4, 4], srgb: false }), bumpScale: 0.6, color: index === 0 ? 0xffffff : index === 3 ? 0xb8a68c : 0x8f939c })
-    : new THREE.MeshStandardMaterial({ map: texture('FloorsCheckerboard_S_Diffuse.jpg', { repeat: [5, 5] }), normalMap: texture('FloorsCheckerboard_S_Normal.jpg', { repeat: [5, 5], srgb: false }), roughness: 0.18, metalness: 0.05, color: index >= 4 ? 0x5a5866 : 0xffffff });
+    ? new THREE.MeshStandardMaterial({ map: texture('hardwood2_diffuse.webp', { repeat: [4, 4] }), roughnessMap: texture('hardwood2_roughness.webp', { repeat: [4, 4], srgb: false }), bumpMap: texture('hardwood2_bump.webp', { repeat: [4, 4], srgb: false }), bumpScale: 0.6, color: index === 0 ? 0xffffff : index === 3 ? 0xb8a68c : 0x8f939c })
+    : new THREE.MeshStandardMaterial({ map: texture('FloorsCheckerboard_S_Diffuse.webp', { repeat: [5, 5] }), normalMap: texture('FloorsCheckerboard_S_Normal.webp', { repeat: [5, 5], srgb: false }), roughness: 0.18, metalness: 0.05, color: index >= 4 ? 0x5a5866 : 0xffffff });
   void floorTex;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
   floor.receiveShadow = true;
