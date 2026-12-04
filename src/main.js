@@ -528,9 +528,9 @@ function showExterior({ from = 'start' } = {}) {
       renderer.toneMappingExposure = THREE.MathUtils.lerp(e0.exposure, HALL_EXPOSURE, inK);
       if (scene.fog) scene.fog.density = e0.density * 0.7 * (1 - inK);
       if (!busy && player.pos.z < -3.4) {
-        // on est dans le hall : on passe à l'étape du hall sans coupure
-        const p = player.pos.clone().sub(HALL_POS_EXT);
-        showHall({ at: p, yaw: player.yaw, arrive: true });
+        // on entre dans le musée : écran de chargement, puis le grand hall
+        const p = player.pos.clone().sub(HALL_POS_EXT), yaw = player.yaw;
+        transition(() => showHall({ at: p, yaw, arrive: true }), { kicker: 'Bienvenue au musée', title: 'Le grand hall', fact: pick(HALL_FACTS) });
       }
     },
   });
