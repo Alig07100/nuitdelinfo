@@ -136,5 +136,6 @@ const httpServer = http.createServer(async (req, res) => {
 httpServer.listen(PORT, HOST, () => {
   console.log(`Musée des réussites · serveur MCP : http://${HOST}:${PORT}/mcp`);
   console.log(`Site : http://${HOST}:${PORT}/ (si npm run build a été lancé)`);
-  console.log(npc.enabled ? `Visiteurs IA : activés (${npc.model})` : 'Visiteurs IA : désactivés (pas de ANTHROPIC_API_KEY), dialogues écrits utilisés');
+  if (!npc.enabled) console.log('Visiteurs IA : désactivés (aucune clé dans .env), dialogues écrits utilisés');
+  else Promise.resolve(npc.ready).then(() => console.log(`Visiteurs IA : activés (${npc.provider}, ${npc.model})`));
 });

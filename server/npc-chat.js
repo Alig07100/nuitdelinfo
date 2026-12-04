@@ -1,5 +1,7 @@
-// Les visiteurs du musée deviennent des IA : chaque personnage répond librement, avec sa personnalité,
-// grâce à l'API Claude (clé ANTHROPIC_API_KEY côté serveur, jamais envoyée au navigateur).
+// Les visiteurs du musée deviennent des IA : chaque personnage répond librement, avec sa personnalité.
+// Fournisseurs possibles (clé côté serveur, jamais envoyée au navigateur), choisis dans .env :
+//  - gratuits : Google Gemini (GEMINI_API_KEY), Groq (GROQ_API_KEY), Ollama en local (NPC_PROVIDER=ollama) ;
+//  - payant : API Claude (ANTHROPIC_API_KEY).
 // Les personnages agissent sur le site avec les mêmes outils que le serveur MCP (src/mcp/core.js) :
 // tout le monde peut renseigner et téléporter le visiteur ; Aïda, l'IA du musée, peut en plus
 // faire parler les autres et ouvrir la vitrine secrète.
@@ -7,8 +9,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { callTool, toolList, findCharacter } from '../src/mcp/core.js';
 import { chapters } from '../src/chapters/chapters.js';
+import { pickProvider, openaiTurn } from './npc-openai.js';
 
-const MODEL = process.env.NPC_MODEL || 'claude-opus-5-5';
+const CLAUDE_MODEL = 'claude-opus-5-5';
 const EFFORT = process.env.NPC_EFFORT || 'low'; // réponses de PNJ : rapides et courtes
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 const BASE_TOOLS = ['lister_salles', 'consulter_salle', 'progression', 'lister_visiteurs', 'interroger_visiteur', 'teleporter'];
@@ -40,9 +43,10 @@ Tu es l'IA du musée et tu parles le protocole MCP. Si le visiteur te demande d'
 }
 
 export function createNpcChat(state, tools) {
-  // la clé ANTHROPIC_API_KEY (ou un profil `ant auth login`) est lue par le client du SDK
-  const enabled = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.NPC_AI === '1');
-  const client = enabled ? new Anthropic() : null;
+  const provider = pickProvider();
+  const isClaude = provider?.kind === 'claude';
+  const client = isClaude ? new Anthropic() : null; // lit ANTHROPIC_API_KEY
+  const model = isClaude ? (process.env.NPC_MODEL || CLAUDE_MODEL) : provider?.model;
   const allDefs = toolList(tools);
   const hits = new Map(); // limitation de débit par adresse IP
   let hourly = [];
@@ -56,13 +60,41 @@ export function createNpcChat(state, tools) {
     return false;
   }
 
+  // un tour de conversation avec l'API Claude (boucle d'outils)
+  async function claudeTurn({ system, defs, messages, runTool }) {
+    let reply = '';
+    for (let step = 0; step < 5; step++) {
+      const res = await client.beta.messages.create({
+        model,
+        max_tokens: 4000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: EFFORT },
+        system: system.map((text) => ({ type: 'text', text })),
+        tools: defs.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema })),
+        messages,
+      });
+      if (res.stop_reason === 'refusal') return 'Hum… parlons plutôt du musée, voulez-vous ?';
+      const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
+      if (text) reply = text;
+      if (res.stop_reason !== 'tool_use') break;
+      messages.push({ role: 'assistant', content: res.content });
+      const results = res.content.filter((b) => b.type === 'tool_use').map((b) => {
+        const r = runTool(b.name, b.input);
+        return { type: 'tool_result', tool_use_id: b.id, content: r.text, ...(r.error ? { is_error: true } : {}) };
+      });
+      messages.push({ role: 'user', content: results });
+    }
+    return reply;
+  }
+
   async function chat({ name, message, history }, ip) {
-    if (!client) return { status: 503, body: { error: 'no_ai' } };
+    if (!provider) return { status: 503, body: { error: 'no_ai' } };
     const c = findCharacter(name);
     if (!c) return { status: 404, body: { error: 'unknown_character' } };
     if (limited(ip)) return { status: 429, body: { error: 'rate_limited', reply: `${c.name} reprend son souffle… Réessayez dans une minute.` } };
     const allowed = c.name === 'Aïda' ? AIDA_TOOLS : BASE_TOOLS;
-    const defs = allDefs.filter((t) => allowed.includes(t.name)).map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
+    const defs = allDefs.filter((t) => allowed.includes(t.name));
     const ctx = { progress: state.progress, chapters, roman: ROMAN, next: Math.min(4, state.progress.keys > 0 ? state.progress.reached + 1 : state.progress.reached) };
     const messages = [
       ...history.map((h) => ({ role: h.role, content: h.text })),
@@ -70,36 +102,20 @@ export function createNpcChat(state, tools) {
     ];
     // l'historique doit commencer par le visiteur
     while (messages.length && messages[0].role !== 'user') messages.shift();
+    const runTool = (toolName, input) => {
+      const out = allowed.includes(toolName) ? callTool(tools, toolName, input) : { error: { message: 'Outil non autorisé pour ce personnage.' } };
+      const txt = out.error ? out.error.message : out.result.content.map((x) => x.text).join('\n');
+      // seule Aïda a accès au code de la vitrine secrète
+      return { text: c.name === 'Aïda' ? txt : txt.replace(/IA-[A-Z0-9]{4}/g, '[code confidentiel]'), error: !!(out.error || out.result.isError) };
+    };
     const before = state.commands.length;
     let reply = '';
     try {
-      for (let step = 0; step < 5; step++) {
-        const res = await client.beta.messages.create({
-          model: MODEL,
-          max_tokens: 4000,
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
-          output_config: { effort: EFFORT },
-          system: [{ type: 'text', text: RULES }, { type: 'text', text: persona(c, ctx) }],
-          tools: defs,
-          messages,
-        });
-        if (res.stop_reason === 'refusal') { reply = 'Hum… parlons plutôt du musée, voulez-vous ?'; break; }
-        const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
-        if (text) reply = text;
-        if (res.stop_reason !== 'tool_use') break;
-        messages.push({ role: 'assistant', content: res.content });
-        const results = res.content.filter((b) => b.type === 'tool_use').map((b) => {
-          const out = allowed.includes(b.name) ? callTool(tools, b.name, b.input) : { error: { message: 'Outil non autorisé pour ce personnage.' } };
-          const txt = out.error ? out.error.message : out.result.content.map((x) => x.text).join('\n');
-          // seule Aïda a accès au code de la vitrine secrète
-          const safe = c.name === 'Aïda' ? txt : txt.replace(/IA-[A-Z0-9]{4}/g, '[code confidentiel]');
-          return { type: 'tool_result', tool_use_id: b.id, content: safe, ...(out.error || out.result.isError ? { is_error: true } : {}) };
-        });
-        messages.push({ role: 'user', content: results });
-      }
+      const turn = { system: [RULES, persona(c, ctx)], defs, messages, runTool };
+      reply = isClaude ? await claudeTurn(turn) : await openaiTurn(provider, turn);
     } catch (err) {
       console.error('[PNJ IA]', err?.status || '', err?.message || err);
+      state.commands.splice(before);
       return { status: 502, body: { error: 'ai_failed' } };
     }
     // les actions déclenchées pendant la conversation sont renvoyées directement au site
@@ -107,5 +123,5 @@ export function createNpcChat(state, tools) {
     return { status: 200, body: { reply: reply || '…', actions } };
   }
 
-  return { enabled, chat, model: MODEL };
+  return { enabled: !!provider, chat, get model() { return isClaude ? model : provider?.model; }, provider: provider?.kind || null, ready: provider?.ready };
 }

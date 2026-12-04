@@ -142,12 +142,22 @@ MCP Inspector : `npx @modelcontextprotocol/inspector`, transport « Streamable H
 
 ### Visiteurs IA (réponses libres)
 
-Avec une clé API Claude dans `.env` (`ANTHROPIC_API_KEY=...`, à créer sur https://console.anthropic.com/settings/keys), chaque personnage nommé répond librement à ce qu'on lui écrit, avec sa personnalité et ses souvenirs (`src/world/dialogues.js`). Les personnages utilisent les mêmes outils que le serveur MCP : ils peuvent vérifier la progression du visiteur ou le téléporter. Aïda peut en plus faire parler les autres et ouvrir la vitrine secrète si on le lui demande.
+Avec une clé d'IA dans `.env`, chaque personnage nommé répond librement à ce qu'on lui écrit, avec sa personnalité et ses souvenirs (`src/world/dialogues.js`). Les personnages utilisent les mêmes outils que le serveur MCP : ils peuvent vérifier la progression du visiteur ou le téléporter. Aïda peut en plus faire parler les autres et ouvrir la vitrine secrète si on le lui demande.
 
+Fournisseurs (une seule clé suffit, voir `.env.example`) :
+
+| Fournisseur | Prix | Ce qu'il faut mettre dans `.env` |
+|---|---|---|
+| Google Gemini | Gratuit (limites par minute et par jour) | `GEMINI_API_KEY=...` (clé sur https://aistudio.google.com/apikey) |
+| Groq | Gratuit (limites plus serrées) | `GROQ_API_KEY=...` (clé sur https://console.groq.com/keys) |
+| Ollama | Gratuit, sur l'ordinateur, sans Internet | `NPC_PROVIDER=ollama` (après `ollama pull qwen3`) |
+| API Claude | Payant | `ANTHROPIC_API_KEY=...` |
+
+- Gemini, Groq et Ollama passent par leur API compatible OpenAI (`server/npc-openai.js`). Le modèle est choisi automatiquement au démarrage parmi ceux disponibles avec la clé (`NPC_MODEL` pour le forcer). Avec l'API Claude, le modèle par défaut est `claude-opus-5-5` (`server/npc-chat.js`).
+- Sur les offres gratuites, les messages peuvent servir à améliorer les modèles du fournisseur : n'écrivez pas d'informations personnelles aux personnages.
 - La clé reste sur le serveur, elle n'est jamais envoyée au navigateur, et `.env` n'est pas commité.
-- Modèle : `claude-opus-5-5` par défaut, effort `low` pour des réponses rapides (`NPC_MODEL`, `NPC_EFFORT` pour changer).
-- Sans clé, ou si l'API ne répond pas, les visiteurs reprennent automatiquement leurs dialogues écrits.
-- Limites : 15 messages par minute et par adresse IP, 600 par heure au total (`NPC_MAX_PER_HOUR`), messages de 300 caractères au maximum.
+- Sans clé, ou si le fournisseur ne répond pas (limite gratuite atteinte), les visiteurs reprennent automatiquement leurs dialogues écrits.
+- Limites du musée : 15 messages par minute et par adresse IP, 600 par heure au total (`NPC_MAX_PER_HOUR`), messages de 300 caractères au maximum.
 
 ### Sécurité
 
@@ -158,7 +168,7 @@ Avec une clé API Claude dans `.env` (`ANTHROPIC_API_KEY=...`, à créer sur htt
 - Corps de requête limité à 16 Ko, JSON invalide refusé, fichiers statiques servis uniquement depuis `dist/`.
 - Écoute sur `127.0.0.1` par défaut ; CORS limité au site lui-même et à `ALLOWED_ORIGINS`.
 
-Variables (`.env`) : `ANTHROPIC_API_KEY`, `PORT` (3333), `HOST` (127.0.0.1, mettez `0.0.0.0` sur un serveur), `ALLOWED_ORIGINS`, `NPC_MODEL`, `NPC_EFFORT`, `NPC_MAX_PER_HOUR`. Côté site, `VITE_MCP_URL` pointe vers le serveur s'il n'est pas sur le même domaine.
+Variables (`.env`) : `GEMINI_API_KEY`, `GROQ_API_KEY`, `NPC_PROVIDER`, `ANTHROPIC_API_KEY`, `PORT` (3333), `HOST` (127.0.0.1, mettez `0.0.0.0` sur un serveur), `ALLOWED_ORIGINS`, `NPC_MODEL`, `NPC_EFFORT`, `NPC_MAX_PER_HOUR`. Côté site, `VITE_MCP_URL` pointe vers le serveur s'il n'est pas sur le même domaine.
 
 Note : l'état du musée côté serveur (progression, vitrine) est partagé, ce qui convient à une démonstration ou à un visiteur à la fois.
 
@@ -192,6 +202,7 @@ Puis l'enregistrer dans `src/games/index.js` et le référencer par `game` dans 
 - `src/bridge.js` : liaison site ↔ serveur MCP
 - `src/mcp/core.js` : les outils MCP du musée (partagés entre le serveur et la simulation)
 - `server/mcp-server.js` : serveur MCP, API et hébergement du site
-- `server/npc-chat.js` : visiteurs IA (API Claude)
+- `server/npc-chat.js` : visiteurs IA (règles, personnages, API Claude)
+- `server/npc-openai.js` : visiteurs IA avec un fournisseur gratuit (Gemini, Groq, Ollama)
 
 Stack : Vite, three.js, SDK MCP officiel, zod.
