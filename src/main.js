@@ -17,6 +17,7 @@ import { loadProgress, saveProgress } from './progress.js';
 import { startBridge, pushProgress, API } from './bridge.js';
 import { createQuality } from './quality.js';
 import { createPlayer } from './player.js';
+import { detonate } from './effects/detonation.js';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
@@ -670,7 +671,37 @@ function closeGame(silent) {
   if (!silent) { renderNav(); player.enabled = true; }
 }
 
+/* ---------- Salle V : la bombe Oméga explose et « casse » le site ---------- */
+let exploded = false;
+function explode() {
+  if (exploded) return; exploded = true;
+  document.exitPointerLock?.();
+  detonate({
+    snapshot: () => {
+      try {
+        renderer.render(scene, camera);
+        const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height;
+        c.getContext('2d').drawImage(canvas, 0, 0); return c;
+      } catch { return null; }
+    },
+    beforeBreak: () => {
+      closeGame(true); closePanel();
+      player.enabled = false;
+      renderer.setAnimationLoop(null);
+      canvas.style.visibility = 'hidden';
+      document.getElementById('scroll').hidden = true;
+    },
+    onRestart: () => {
+      // retour au tout début de la visite, quand tout allait bien
+      progress = { reached: 0, finished: false, keys: 0, cyberg: false };
+      saveProgress(progress);
+      pushProgress({ reached: 0, finished: false, keys: 0, cyberg: false, mode: 'exterior', room: -1 }).finally(() => location.replace(location.pathname));
+    },
+  });
+}
+
 function winGame(i) {
+  if (chapters[i].game === 'bombe') return explode(); // on ne gagne pas contre Oméga
   const last = i === chapters.length - 1;
   let gotKey = false;
   if (last) progress.finished = true;

@@ -73,7 +73,7 @@ Le site détecte la carte graphique et choisit une qualité (`Basse`, `Moyenne`,
 | 2 | 2022 | L'IA pour tous | Puce d'IA et réseau de neurones | Portes coulissantes | CGI | Casino des hallucinations : repérer les réponses fausses de l'IA pour remplir le pot, puis encaisser ou jouer quitte ou double ; jackpot à 120 jetons |
 | 3 | 2024 | L'implant cérébral Neuralink | Implant N1 et ses 64 fils dans le cortex | Arche de lumière | — | Fausse mise à jour, code chiffré, permissions de l'application |
 | 4 | 2039 | Le traducteur universel des animaux | Traducteur de poche et hologrammes d'animaux | Anneau orbital | KPS | Pingu sur les éléments HTML ; le traducteur propose deux sens pour chaque cri, on observe l'animal et sa réaction change la page |
-| 5 | 2046 | Salle en préparation | Vitrine « ? » | Vortex de 2046 | Capgemini | Casse-briques : les briques sont des morceaux de page web (en attendant l'invention n°5) |
+| 5 | 2046 | La bombe Oméga (fiction) | Noyau quantique dans sa cage, anneaux de confinement, compte à rebours | Vortex de 2046 | Capgemini | Désamorcer Oméga : impossible à gagner (fil recâblé, code qui change, bouton Annuler qui fuit). La bombe explose et « casse » le site (écran qui se fend et tombe en éclats, interface qui s'effondre, erreurs en cascade), puis un message sur le progrès trop rapide et un bouton pour tout recommencer |
 
 Le Terminal MCP (défi Cyberg, `src/games/mcp/`) s'ouvre depuis la vitrine secrète du grand hall ou en parlant à Aïda.
 

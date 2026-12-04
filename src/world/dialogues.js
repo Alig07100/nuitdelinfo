@@ -174,10 +174,11 @@ export const WORLD_NPCS = [
   [{
     name: 'Ava', role: 'Archiviste du futur, 2046', at: [3.8, 3.8], still: true,
     look: { robot: false, long: true, hair: 0xe8e2d6, skin: 0x7a4a2e, shirt: 0x6a4c8c, pants: 0x24242a, prop: PROPS.tablet },
-    chat: ['Bienvenue en 2046', 'Tout commence ici'],
+    chat: ['Ne vous approchez pas trop…', 'Oméga s\'est réveillée'],
     talk: {
-      start: { text: 'Vous êtes arrivé au bout du voyage. Je suis l\'archiviste du musée : je garde la mémoire de ce que nous avons réussi, ensemble, depuis 2006.', choices: [['Et la suite ?', 'suite']] },
-      suite: { text: 'La suite, c\'est vous qui l\'écrirez. Chaque invention de ce musée a été faite par des gens qui ont voulu rendre le monde un peu meilleur. Relevez le dernier défi !', choices: [] },
+      start: { text: "Vous voilà au bout du voyage, en 2046. Je suis l'archiviste du musée. Cette dernière vitrine n'expose pas une réussite : elle expose Oméga, la machine qu'une IA a construite trop vite pour que quiconque la comprenne.", choices: [['Qu\'est-ce qu\'Oméga ?', 'omega'], ['On peut la désamorcer ?', 'desamorcer']] },
+      omega: { text: "Un noyau quantique capable d'effacer en une seconde toutes les données connectées du monde. Rassurez-vous, c'est une fiction. Mais elle raconte une vraie question : que se passe-t-il quand nos inventions vont plus vite que nous ?", choices: [['On peut la désamorcer ?', 'desamorcer']] },
+      desamorcer: { text: "Personne n'y est jamais arrivé. Mais il faut essayer : approchez-vous du piédestal et relevez le défi. Et quoi qu'il arrive… souvenez-vous de ce que vous avez vu dans les autres salles.", choices: [] },
     },
   }],
 ];

@@ -408,7 +408,62 @@ function mystere() {
   return { group: g, update: (t) => { q.rotation.y = -t * 1.2; cube.material.opacity = 0.2 + Math.sin(t * 2) * 0.06; g.position.y = Math.sin(t * 1.3) * 0.08; } };
 }
 
-const builders = { imp, ibmpc, nextcube, iphone, aichip, neuralink, traducteur, mystere };
+// Salle V : Oméga, bombe quantique fictive de 2046 (noyau lumineux, anneaux de confinement, compte à rebours)
+function bombe() {
+  const g = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0x23262d, metalness: 0.9, roughness: 0.28 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9aa1ab, metalness: 1, roughness: 0.22 });
+  const coreMat = new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xff2020, emissiveIntensity: 2.2, roughness: 0.2 });
+  // socle hexagonal
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.18, 6), metal); base.position.y = -0.62; g.add(base);
+  // noyau dans une cage de verre
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 2), coreMat); g.add(core);
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(0.42, 32, 20), new THREE.MeshStandardMaterial({ color: 0xffb0b0, transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.2, depthWrite: false }));
+  g.add(shell);
+  // montants de la cage
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.08, 8), steel);
+    bar.position.set(Math.cos(a) * 0.48, -0.06, Math.sin(a) * 0.48); g.add(bar);
+  }
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.56, 0.1, 6), metal); cap.position.y = 0.5; g.add(cap);
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 8), steel); ant.position.y = 0.72; g.add(ant);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff4040 })); tip.position.y = 0.9; g.add(tip);
+  // anneaux de confinement
+  const rings = [0, 1, 2].map((k) => {
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.36 + k * 0.05, 0.012, 8, 64), new THREE.MeshBasicMaterial({ color: k === 1 ? 0xffd27a : 0xff5a5a, transparent: true, opacity: 0.85 }));
+    g.add(r); return r;
+  });
+  // écran du compte à rebours sur le socle
+  const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+  const ctx = c.getContext('2d'); const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), new THREE.MeshBasicMaterial({ map: tex }));
+  screen.position.set(0, -0.62, 0.56); screen.rotation.x = -0.1; g.add(screen);
+  let last = -1;
+  const draw = (t) => {
+    const s = Math.floor(t * 4); if (s === last) return; last = s;
+    ctx.fillStyle = '#100405'; ctx.fillRect(0, 0, 256, 96);
+    ctx.fillStyle = s % 4 < 2 ? '#ff4545' : '#a02020'; ctx.font = '700 54px ui-monospace, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const left = 99 - (Math.floor(t) % 100);
+    ctx.fillText(`Ω 00:${String(left).padStart(2, '0')}`, 128, 50);
+    tex.needsUpdate = true;
+  };
+  const light = new THREE.PointLight(0xff3030, 3, 3, 1.6); g.add(light);
+  return {
+    group: g,
+    update: (t) => {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+      core.material.emissiveIntensity = 1.6 + pulse * 1.6; core.rotation.set(t * 0.7, t * 1.1, 0);
+      core.scale.setScalar(1 + pulse * 0.06);
+      rings[0].rotation.set(t * 1.3, 0, t * 0.4); rings[1].rotation.set(Math.PI / 2, t * 1.7, 0); rings[2].rotation.set(t * 0.6, t * 0.9, Math.PI / 3);
+      tip.material.color.setHex(Math.floor(t * 2) % 2 ? 0xff4040 : 0x400808);
+      light.intensity = 2 + pulse * 3;
+      draw(t);
+    },
+  };
+}
+
+const builders = { imp, ibmpc, nextcube, iphone, aichip, neuralink, traducteur, mystere, bombe };
 
 export function createObject(kind) {
   return (builders[kind] || imp)();

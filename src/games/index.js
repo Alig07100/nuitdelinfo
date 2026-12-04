@@ -11,4 +11,5 @@ export const games = {
   traducteur: () => import('./traducteur/index.js'),
   'cyber-escape': () => import('./cyber-escape/index.js'),
   mcp: () => import('./mcp/index.js'),
+  bombe: () => import('./bombe/index.js'),
 };
